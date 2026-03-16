@@ -26,22 +26,30 @@ defmodule Jack.Makemkvcon.Parser do
     line
     |> String.trim()
     |> case do
-      "" -> nil
-      trimmed -> parse_message(MakemkvconParser.parse_string(trimmed, skip_headers: false))
+      "" ->
+        nil
+
+      trimmed ->
+        case MakemkvconParser.parse_string(trimmed, skip_headers: false) do
+          [parts] -> parse_message(parts)
+          _ -> nil
+        end
     end
+  rescue
+    NimbleCSV.ParseError -> nil
   end
 
   defp parse_message([]), do: nil
-  defp parse_message([["DRV:" <> _ | _] = parts]), do: parse_drive(parts)
-  defp parse_message([["MSG:" <> _ | _] = parts]), do: parse_msg(parts)
-  defp parse_message([["TCOUNT:" <> _ | _] = parts]), do: parse_tcount(parts)
-  defp parse_message([["CINFO:" <> _ | _] = parts]), do: parse_cinfo(parts)
-  defp parse_message([["TINFO:" <> _ | _] = parts]), do: parse_tinfo(parts)
-  defp parse_message([["SINFO:" <> _ | _] = parts]), do: parse_sinfo(parts)
-  defp parse_message([["PRGT:" <> _ | _] = parts]), do: parse_prgt(parts)
-  defp parse_message([["PRGC:" <> _ | _] = parts]), do: parse_prgc(parts)
-  defp parse_message([["PRGV:" <> _ | _] = parts]), do: parse_prgv(parts)
-  defp parse_message([parts]), do: {:unknown, parts}
+  defp parse_message(["DRV:" <> _ | _] = parts), do: parse_drive(parts)
+  defp parse_message(["MSG:" <> _ | _] = parts), do: parse_msg(parts)
+  defp parse_message(["TCOUNT:" <> _ | _] = parts), do: parse_tcount(parts)
+  defp parse_message(["CINFO:" <> _ | _] = parts), do: parse_cinfo(parts)
+  defp parse_message(["TINFO:" <> _ | _] = parts), do: parse_tinfo(parts)
+  defp parse_message(["SINFO:" <> _ | _] = parts), do: parse_sinfo(parts)
+  defp parse_message(["PRGT:" <> _ | _] = parts), do: parse_prgt(parts)
+  defp parse_message(["PRGC:" <> _ | _] = parts), do: parse_prgc(parts)
+  defp parse_message(["PRGV:" <> _ | _] = parts), do: parse_prgv(parts)
+  defp parse_message(parts), do: {:unknown, parts}
 
   defp parse_drive(["DRV:" <> index, status, _enabled, flags, drive_name, disc_name | rest]) do
     device_name = List.first(rest) || ""

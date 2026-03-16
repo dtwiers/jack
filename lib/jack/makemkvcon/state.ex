@@ -164,7 +164,8 @@ defmodule Jack.Makemkvcon.State do
     :progress,
     :current_title_index,
     :current_stream_index,
-    :errors
+    :errors,
+    :loading_drive
   ]
 
   @type t :: %__MODULE__{
@@ -175,7 +176,8 @@ defmodule Jack.Makemkvcon.State do
           progress: Progress.t() | nil,
           current_title_index: non_neg_integer() | nil,
           current_stream_index: non_neg_integer() | nil,
-          errors: [String.t()]
+          errors: [String.t()],
+          loading_drive: non_neg_integer() | nil
         }
 
   def new do
@@ -187,7 +189,8 @@ defmodule Jack.Makemkvcon.State do
       progress: %Progress{},
       current_title_index: nil,
       current_stream_index: nil,
-      errors: []
+      errors: [],
+      loading_drive: nil
     }
   end
 

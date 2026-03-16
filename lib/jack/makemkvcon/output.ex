@@ -26,10 +26,14 @@ defmodule Jack.Makemkvcon.Output do
     output
     |> String.split("\n")
     |> Enum.reduce(state, fn line, acc ->
-      case Parser.parse_line(line) do
-        nil -> acc
-        {:unknown, _} -> acc
-        message -> State.apply_message(acc, message)
+      try do
+        case Parser.parse_line(line) do
+          nil -> acc
+          {:unknown, _} -> acc
+          message -> State.apply_message(acc, message)
+        end
+      rescue
+        _ -> acc
       end
     end)
   end
