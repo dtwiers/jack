@@ -1,10 +1,10 @@
 defmodule JackWeb.UserAuthTest do
   use JackWeb.ConnCase, async: true
 
-  alias Phoenix.LiveView
   alias Jack.Accounts
   alias Jack.Accounts.Scope
   alias JackWeb.UserAuth
+  alias Phoenix.LiveView
 
   import Jack.AccountsFixtures
 

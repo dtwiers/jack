@@ -1,4 +1,5 @@
 defmodule JackWeb.UserAuth do
+  @moduledoc false
   use JackWeb, :verified_routes
 
   import Plug.Conn

@@ -1,13 +1,11 @@
 defmodule Jack.Makemkvcon.Messages.TotalProgressTitle do
+  @moduledoc "PRGT: total progress title message."
+
   defstruct [:code, :id, :name]
 
-  def maybe_new(["PRGT:" <> code, id, name]) do
-    %__MODULE__{
-      code: code |> String.to_integer(),
-      id: id |> String.to_integer(),
-      name: name
-    }
-  end
-
-  def maybe_new(_value), do: nil
+  @type t :: %__MODULE__{
+          code: non_neg_integer(),
+          id: non_neg_integer(),
+          name: String.t()
+        }
 end

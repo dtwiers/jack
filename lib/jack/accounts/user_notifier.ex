@@ -1,8 +1,9 @@
 defmodule Jack.Accounts.UserNotifier do
+  @moduledoc false
   import Swoosh.Email
 
-  alias Jack.Mailer
   alias Jack.Accounts.User
+  alias Jack.Mailer
 
   # Delivers the email using the application mailer.
   defp deliver(recipient, subject, body) do

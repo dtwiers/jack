@@ -1,15 +1,13 @@
 defmodule Jack.Makemkvcon.Messages.StreamInformation do
+  @moduledoc "SINFO: stream information message."
+
   defstruct [:stream0, :stream1, :id, :code, :value]
 
-  def maybe_new(["SINFO:" <> stream0, stream1, id, code, value]) do
-    %__MODULE__{
-      stream0: stream0 |> String.to_integer(),
-      stream1: stream1 |> String.to_integer(),
-      id: id |> String.to_integer(),
-      code: code |> String.to_integer(),
-      value: value
-    }
-  end
-
-  def maybe_new(_value), do: nil
+  @type t :: %__MODULE__{
+          stream0: non_neg_integer(),
+          stream1: non_neg_integer(),
+          id: non_neg_integer(),
+          code: non_neg_integer(),
+          value: String.t()
+        }
 end

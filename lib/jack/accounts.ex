@@ -6,7 +6,7 @@ defmodule Jack.Accounts do
   import Ecto.Query, warn: false
   alias Jack.Repo
 
-  alias Jack.Accounts.{User, UserToken, UserNotifier}
+  alias Jack.Accounts.{User, UserNotifier, UserToken}
 
   ## Database getters
 

@@ -1,4 +1,6 @@
 defmodule Jack.Makemkvcon.Ports.DriveServer do
+  @moduledoc "GenServer for managing makemkvcon drive scanning operations."
+
   use GenServer
   require Logger
 

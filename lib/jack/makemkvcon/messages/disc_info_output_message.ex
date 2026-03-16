@@ -1,9 +1,7 @@
 defmodule Jack.Makemkvcon.Messages.DiscInfoOutputMessage do
+  @moduledoc "TCOUNT: disc title count message."
+
   defstruct [:count]
 
-  def maybe_new(["TCOUNT:" <> count]) do
-    %__MODULE__{count: String.to_integer(count)}
-  end
-
-  def maybe_new(_value), do: nil
+  @type t :: %__MODULE__{count: non_neg_integer()}
 end

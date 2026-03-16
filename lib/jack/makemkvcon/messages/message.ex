@@ -1,16 +1,14 @@
 defmodule Jack.Makemkvcon.Messages.Message do
+  @moduledoc "MSG: general message output."
+
   defstruct [:code, :flags, :count, :message, :format, :params]
 
-  def maybe_new(["MSG:" <> code, flags, count, message, format | params]) do
-    %__MODULE__{
-      code: code |> String.to_integer(),
-      flags: flags |> String.to_integer(),
-      count: count |> String.to_integer(),
-      message: message,
-      format: format,
-      params: params
-    }
-  end
-
-  def maybe_new(_value), do: nil
+  @type t :: %__MODULE__{
+          code: non_neg_integer(),
+          flags: non_neg_integer(),
+          count: non_neg_integer(),
+          message: String.t(),
+          format: String.t(),
+          params: [String.t()]
+        }
 end

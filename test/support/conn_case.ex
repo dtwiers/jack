@@ -17,6 +17,12 @@ defmodule JackWeb.ConnCase do
 
   use ExUnit.CaseTemplate
 
+  alias Jack.Accounts
+  alias Jack.Accounts.Scope
+  alias Jack.AccountsFixtures
+  alias Jack.DataCase
+  alias Phoenix.ConnTest
+
   using do
     quote do
       # The default endpoint for testing
@@ -32,8 +38,8 @@ defmodule JackWeb.ConnCase do
   end
 
   setup tags do
-    Jack.DataCase.setup_sandbox(tags)
-    {:ok, conn: Phoenix.ConnTest.build_conn()}
+    DataCase.setup_sandbox(tags)
+    {:ok, conn: ConnTest.build_conn()}
   end
 
   @doc """
@@ -45,8 +51,8 @@ defmodule JackWeb.ConnCase do
   test context.
   """
   def register_and_log_in_user(%{conn: conn} = context) do
-    user = Jack.AccountsFixtures.user_fixture()
-    scope = Jack.Accounts.Scope.for_user(user)
+    user = AccountsFixtures.user_fixture()
+    scope = Scope.for_user(user)
 
     opts =
       context
@@ -62,7 +68,7 @@ defmodule JackWeb.ConnCase do
   It returns an updated `conn`.
   """
   def log_in_user(conn, user, opts \\ []) do
-    token = Jack.Accounts.generate_user_session_token(user)
+    token = Accounts.generate_user_session_token(user)
 
     maybe_set_token_authenticated_at(token, opts[:token_authenticated_at])
 

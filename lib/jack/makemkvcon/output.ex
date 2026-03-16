@@ -1,31 +1,44 @@
 defmodule Jack.Makemkvcon.Output do
-  alias Jack.Makemkvcon.Messages.CurrentProgressTitle
-  alias Jack.Makemkvcon.Messages.DiscInfoOutputMessage
-  alias Jack.Makemkvcon.Messages.DiscInformation
-  alias Jack.Makemkvcon.Messages.DriveScanMessage
-  alias Jack.Makemkvcon.Messages.Message
-  alias Jack.Makemkvcon.Messages.ProgressBarValues
-  alias Jack.Makemkvcon.Messages.StreamInformation
-  alias Jack.Makemkvcon.Messages.TitleInformation
-  alias Jack.Makemkvcon.Messages.TotalProgressTitle
+  @moduledoc """
+  Output processing for makemkvcon.
+  Delegates parsing to Jack.Makemkvcon.Parser and provides state accumulation.
+  """
 
-  NimbleCSV.define(MakemkvconParser, separator: ",", escape: "\"")
+  alias Jack.Makemkvcon.{Parser, State}
 
-  def parse_output_log(output) do
+  @doc """
+  Parse a single line of makemkvcon output.
+  Returns a struct or nil for unparseable/empty lines.
+  """
+  defdelegate parse_line(line), to: Parser
+
+  @doc """
+  Parse all lines from output into a list of messages.
+  """
+  defdelegate parse_output(output), to: Parser
+
+  @doc """
+  Accumulate state from raw makemkvcon output.
+  """
+  def accumulate_state(output, initial_state \\ nil) when is_binary(output) do
+    state = initial_state || State.new()
+
     output
     |> String.split("\n")
-    |> Enum.flat_map(&MakemkvconParser.parse_string(&1, skip_headers: false))
-    |> Enum.map(fn parts ->
-      CurrentProgressTitle.maybe_new(parts) ||
-        DiscInfoOutputMessage.maybe_new(parts) ||
-        DiscInformation.maybe_new(parts) ||
-        DriveScanMessage.maybe_new(parts) ||
-        Message.maybe_new(parts) ||
-        ProgressBarValues.maybe_new(parts) ||
-        StreamInformation.maybe_new(parts) ||
-        TitleInformation.maybe_new(parts) ||
-        TotalProgressTitle.maybe_new(parts) ||
-        parts
+    |> Enum.reduce(state, fn line, acc ->
+      case Parser.parse_line(line) do
+        nil -> acc
+        {:unknown, _} -> acc
+        message -> State.apply_message(acc, message)
+      end
     end)
+  end
+
+  @doc """
+  Accumulate state from a stream of parsed messages.
+  """
+  def accumulate_messages(messages, initial_state \\ nil) do
+    state = initial_state || State.new()
+    Enum.reduce(messages, state, &State.apply_message(&2, &1))
   end
 end

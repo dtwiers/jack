@@ -1,34 +1,18 @@
 defmodule Jack.Makemkvcon.Messages.DriveScanMessage do
+  @moduledoc "DRV: drive scan message."
+
   defstruct [:index, :status, :flags, :disc_type, :device_name, :drive_name, :disc_name]
 
-  def maybe_new(["DRV:" <> index, status, _enabled, flags, device_name, drive_name, disc_name]) do
-    drive_status =
-      case String.to_integer(status) do
-        0 -> :empty
-        1 -> :open
-        2 -> :closed
-        3 -> :loading
-        _ -> :not_attached
-      end
+  @type status :: :empty | :open | :closed | :loading | :not_attached
+  @type disc_type :: :cd | :dvd | :blu_ray | nil
 
-    disc_type =
-      case String.to_integer(flags) do
-        0 -> :cd
-        1 -> :dvd
-        12 -> :blu_ray
-        28 -> :blu_ray
-      end
-
-    %__MODULE__{
-      index: index |> String.to_integer(),
-      status: drive_status,
-      flags: flags |> String.to_integer(),
-      disc_type: disc_type,
-      device_name: device_name,
-      drive_name: drive_name,
-      disc_name: disc_name
-    }
-  end
-
-  def maybe_new(_value), do: nil
+  @type t :: %__MODULE__{
+          index: non_neg_integer(),
+          status: status(),
+          flags: non_neg_integer(),
+          disc_type: disc_type(),
+          device_name: String.t() | nil,
+          drive_name: String.t() | nil,
+          disc_name: String.t() | nil
+        }
 end
