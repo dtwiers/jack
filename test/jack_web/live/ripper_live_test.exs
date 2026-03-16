@@ -1,17 +1,18 @@
 defmodule JackWeb.RipperLiveTest do
   use JackWeb.ConnCase, async: false
-  import Mox
 
+  import Mox
   import Phoenix.LiveViewTest
   import Jack.AccountsFixtures
 
-  alias Jack.Makemkvcon.{DriveManager, Output}
+  alias Jack.Makemkvcon.{DriveManager, Output, RipManager}
 
   setup :set_mox_global
   setup :verify_on_exit!
 
   setup do
     DriveManager.reset()
+    RipManager.reset()
     user = user_fixture()
     conn = log_in_user(build_conn(), user)
     {:ok, conn: conn}
@@ -40,8 +41,9 @@ defmodule JackWeb.RipperLiveTest do
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
+      Process.sleep(10)
 
-      html = render_async(lv, 1000)
+      html = render(lv)
       assert html =~ "TESTDISC"
       assert html =~ "BD-RE Drive"
     end
@@ -57,24 +59,24 @@ defmodule JackWeb.RipperLiveTest do
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
+      Process.sleep(10)
 
-      html = render_async(lv, 1000)
+      html = render(lv)
       assert html =~ "DISC1"
       refute html =~ "Unknown Drive"
     end
   end
 
-  describe "RipperLive disc info" do
+  describe "RipperLive drive selection" do
     test "selecting drive loads disc info", %{conn: conn} do
       scan_output = """
       DRV:0,2,999,12,"BD-RE Drive","TESTDISC","/dev/sr0"
-      TCOUNT:2
-      CINFO:2,0,"Test Disc"
+      TCOUNT:0
       """
 
       disc_output = """
       DRV:0,2,999,12,"BD-RE Drive","TESTDISC","/dev/sr0"
-      TCOUNT:2
+      TCOUNT:1
       CINFO:2,0,"Test Disc"
       TINFO:0,2,0,"Main Title"
       TINFO:0,9,0,"1:30:00"
@@ -85,53 +87,55 @@ defmodule JackWeb.RipperLiveTest do
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
-      render_async(lv, 1000)
+      Process.sleep(10)
+      html = render(lv)
+
+      assert html =~ "TESTDISC"
 
       stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> disc_output end)
 
       lv
-      |> element("[phx-click='select_drive'][phx-value-index='0']")
+      |> element("div[phx-click='select_drive']")
       |> render_click()
 
-      html = render_async(lv, 1000)
-      assert html =~ "Main Title"
-      assert html =~ "1:30:00"
+      Process.sleep(10)
+      html = render(lv)
+      assert html =~ "View Details"
     end
 
-    test "clicking same drive twice uses cache", %{conn: conn} do
+    test "shows View Details link when drive is selected with disc", %{conn: conn} do
       scan_output = """
       DRV:0,2,999,12,"BD-RE Drive","TESTDISC","/dev/sr0"
-      TCOUNT:2
-      CINFO:2,0,"Test Disc"
+      TCOUNT:0
       """
 
       disc_output = """
       DRV:0,2,999,12,"BD-RE Drive","TESTDISC","/dev/sr0"
-      TCOUNT:2
+      TCOUNT:1
       CINFO:2,0,"Test Disc"
       TINFO:0,2,0,"Main Title"
+      TINFO:0,11,0,"5000000000"
       """
 
       stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
-      render_async(lv, 1000)
+      Process.sleep(10)
+      html = render(lv)
+
+      assert html =~ "TESTDISC"
 
       stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> disc_output end)
 
       lv
-      |> element("[phx-click='select_drive'][phx-value-index='0']")
+      |> element("div[phx-click='select_drive']")
       |> render_click()
 
-      render_async(lv, 1000)
-
-      lv
-      |> element("[phx-click='select_drive'][phx-value-index='0']")
-      |> render_click()
-
+      Process.sleep(10)
       html = render(lv)
-      assert html =~ "Main Title"
+      assert html =~ "View Details"
+      assert html =~ ~p"/ripper/0"
     end
   end
 

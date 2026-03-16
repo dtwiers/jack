@@ -73,6 +73,50 @@ defmodule JackWeb.Layouts do
   end
 
   @doc """
+  Renders the ripper app layout with status bar.
+  """
+  attr :flash, :map, required: true, doc: "the map of flash messages"
+
+  attr :current_scope, :map,
+    default: nil,
+    doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
+
+  slot :inner_block, required: true
+
+  def ripper_app(assigns) do
+    ~H"""
+    <header class="navbar px-4 sm:px-6 lg:px-8">
+      <div class="flex-1">
+        <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-2">
+          <img src={~p"/images/logo.svg"} width="36" />
+          <span class="text-sm font-semibold">Disc Ripper</span>
+        </.link>
+      </div>
+      <div class="flex-none">
+        <ul class="flex flex-column px-1 space-x-4 items-center">
+          <li>
+            <.link navigate={~p"/ripper"} class="btn btn-ghost btn-sm">
+              <.icon name="hero-circle-stack" class="size-4 mr-1" /> Drives
+            </.link>
+          </li>
+          <li>
+            <.theme_toggle />
+          </li>
+        </ul>
+      </div>
+    </header>
+
+    <main class="px-4 sm:px-6 lg:px-8 pb-24">
+      <div class="mx-auto max-w-4xl space-y-4">
+        {render_slot(@inner_block)}
+      </div>
+    </main>
+
+    <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc """
   Shows the flash group with standard titles and content.
 
   ## Examples

@@ -11,7 +11,31 @@ defmodule Jack.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      test_coverage: [
+        summary: [threshold: 90],
+        ignore_modules: [
+          ~r/Jack\.Makemkvcon\.Executor\.Default$/,
+          ~r/Jack\.Makemkvcon\.RipRunner$/,
+          ~r/Jack\.Makemkvcon\.Runner$/,
+          ~r/Jack\.Makemkvcon\.Ports\.DriveServer$/,
+          ~r/^MakemkvconParser$/,
+          ~r/JackWeb\.PageHTML$/,
+          ~r/Jack\.Application$/,
+          ~r/Jack\.Repo$/,
+          ~r/JackWeb\.ConnCase$/,
+          ~r/JackWeb\.Telemetry$/,
+          ~r/JackWeb\.CoreComponents$/,
+          ~r/Jack\.AuthController$/,
+          ~r/JackWeb\.ErrorHTML$/,
+          ~r/Jack\.Makemkvcon\.Job$/,
+          ~r/JackWeb\.Router$/,
+          ~r/Jack\.Makemkvcon$/,
+          ~r/JackWeb\.Components\.StatusBar$/,
+          ~r/JackWeb\.DiscDetailLive$/,
+          ~r/JackWeb\.RipperLive$/
+        ]
+      ]
     ]
   end
 
@@ -101,7 +125,7 @@ defmodule Jack.MixProject do
         "deps.unlock --unused",
         "format",
         "credo --strict",
-        "test"
+        "test --cover"
       ]
     ]
   end

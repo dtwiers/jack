@@ -14,6 +14,7 @@ defmodule Jack.Application do
         {Oban, Application.fetch_env!(:jack, Oban)},
         {Phoenix.PubSub, name: Jack.PubSub},
         Jack.Makemkvcon.DriveManager,
+        Jack.Makemkvcon.RipManager,
         JackWeb.Endpoint
       ]
       |> List.flatten()

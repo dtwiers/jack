@@ -71,7 +71,7 @@ defmodule Jack.Makemkvcon.State do
       :size_bytes,
       :source_file,
       :output_filename,
-      :chapters,
+      :segment_map,
       :attributes,
       :streams
     ]
@@ -83,7 +83,7 @@ defmodule Jack.Makemkvcon.State do
             size_bytes: non_neg_integer() | nil,
             source_file: String.t() | nil,
             output_filename: String.t() | nil,
-            chapters: String.t() | nil,
+            segment_map: String.t() | nil,
             attributes: %{non_neg_integer() => String.t()},
             streams: [Stream.t()]
           }
@@ -286,7 +286,7 @@ defmodule Jack.Makemkvcon.State do
   defp apply_title_attribute(title, 11, value), do: %{title | size_bytes: parse_int(value)}
   defp apply_title_attribute(title, 16, value), do: %{title | source_file: value}
   defp apply_title_attribute(title, 27, value), do: %{title | output_filename: value}
-  defp apply_title_attribute(title, 26, value), do: %{title | chapters: value}
+  defp apply_title_attribute(title, 26, value), do: %{title | segment_map: value}
   defp apply_title_attribute(title, _id, _value), do: title
 
   defp parse_int(str) when is_binary(str) do

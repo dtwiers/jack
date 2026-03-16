@@ -4,7 +4,16 @@ defmodule Jack.Makemkvcon.Executor do
   Allows mocking in tests via Mox.
   """
 
+  @type rip_result :: {:ok, String.t()} | {:error, String.t()}
+
   @callback info(drive :: non_neg_integer(), opts :: keyword()) :: String.t()
+  @callback rip(
+              drive :: non_neg_integer(),
+              titles :: [non_neg_integer()],
+              output_path :: String.t(),
+              opts :: keyword()
+            ) ::
+              rip_result()
 
   @doc """
   Get the executor module to use.
@@ -17,5 +26,10 @@ defmodule Jack.Makemkvcon.Executor do
   @doc "Delegate to configured executor"
   def info(drive, opts \\ []) do
     executor().info(drive, opts)
+  end
+
+  @doc "Delegate rip to configured executor"
+  def rip(drive, titles, output_path, opts \\ []) do
+    executor().rip(drive, titles, output_path, opts)
   end
 end

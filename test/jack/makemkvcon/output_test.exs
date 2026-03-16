@@ -13,6 +13,8 @@ defmodule Jack.Makemkvcon.OutputTest do
     TotalProgressTitle
   }
 
+  alias Jack.Makemkvcon.State
+
   alias Jack.Makemkvcon.Output
 
   describe "parse_line/1" do
@@ -138,6 +140,45 @@ defmodule Jack.Makemkvcon.OutputTest do
 
     test "returns {:unknown, parts} for unrecognized lines" do
       assert {:unknown, _} = Output.parse_line("UNKNOWN:some,data")
+    end
+  end
+
+  describe "accumulate_messages/2" do
+    test "accumulates messages into state" do
+      messages = [
+        %Jack.Makemkvcon.Messages.DriveScanMessage{
+          index: 0,
+          status: :closed,
+          disc_type: :blu_ray,
+          device_name: "/dev/sr0",
+          drive_name: "Test Drive",
+          disc_name: "Test Disc"
+        }
+      ]
+
+      state = Output.accumulate_messages(messages)
+
+      assert map_size(state.drives) == 1
+      assert state.drives[0].disc_name == "Test Disc"
+    end
+
+    test "accumulates with initial state" do
+      initial = State.new()
+
+      messages = [
+        %Jack.Makemkvcon.Messages.DriveScanMessage{
+          index: 0,
+          status: :closed,
+          disc_type: :blu_ray,
+          device_name: "/dev/sr0",
+          drive_name: "Test Drive",
+          disc_name: "Test Disc"
+        }
+      ]
+
+      state = Output.accumulate_messages(messages, initial)
+
+      assert map_size(state.drives) == 1
     end
   end
 

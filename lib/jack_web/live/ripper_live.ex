@@ -1,12 +1,12 @@
 defmodule JackWeb.RipperLive do
   use JackWeb, :live_view
 
-  alias Jack.Makemkvcon.DriveManager
+  alias Jack.Makemkvcon.{DriveManager, RipManager}
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <div>
@@ -38,24 +38,27 @@ defmodule JackWeb.RipperLive do
         <div :if={@drives != %{}} class="space-y-4">
           <.drive_list
             drives={@drives}
-            selected_drive={@selected_drive}
+            disc={@disc}
             loading_drive={@loading_drive}
+            selected_drive={@selected_drive}
           />
         </div>
-
-        <div :if={@selected_drive != nil and @disc} class="space-y-4">
-          <.disc_info disc={@disc} />
-        </div>
       </div>
-    </Layouts.app>
+
+      <.live_component module={JackWeb.Components.StatusBar} id="status-bar" jobs={@active_jobs} />
+    </Layouts.ripper_app>
     """
   end
 
   @impl true
   def mount(_params, _session, socket) do
     DriveManager.subscribe()
+    RipManager.subscribe()
 
     state = DriveManager.get_state()
+    jobs = RipManager.get_jobs()
+
+    active_jobs = Enum.filter(jobs, fn job -> job.status in [:starting, :ripping] end)
 
     {:ok,
      socket
@@ -64,13 +67,13 @@ defmodule JackWeb.RipperLive do
      |> assign(:disc, state.disc)
      |> assign(:loading_drive, state.loading_drive)
      |> assign(:selected_drive, state.selected_drive)
-     |> assign(:scanning, false)}
+     |> assign(:scanning, false)
+     |> assign(:active_jobs, active_jobs)}
   end
 
   @impl true
   def handle_event("scan_drives", _params, socket) do
-    manager = socket.assigns.drive_manager
-    manager.scan_drives()
+    DriveManager.scan_drives()
     {:noreply, assign(socket, scanning: true)}
   end
 
@@ -87,8 +90,7 @@ defmodule JackWeb.RipperLive do
 
   @impl true
   def handle_event("cancel_load", _params, socket) do
-    manager = socket.assigns.drive_manager
-    manager.cancel_load()
+    DriveManager.cancel_load()
     {:noreply, socket}
   end
 
@@ -103,9 +105,30 @@ defmodule JackWeb.RipperLive do
      |> assign(:scanning, false)}
   end
 
+  @impl true
+  def handle_info({:rip_job_updated, job}, socket) do
+    active_jobs = socket.assigns.active_jobs
+
+    new_active_jobs = update_active_jobs(active_jobs, job)
+
+    {:noreply, assign(socket, :active_jobs, new_active_jobs)}
+  end
+
+  defp update_active_jobs(active_jobs, job) when job.status in [:starting, :ripping] do
+    case Enum.find_index(active_jobs, fn j -> j.id == job.id end) do
+      nil -> [job | active_jobs]
+      index -> List.replace_at(active_jobs, index, job)
+    end
+  end
+
+  defp update_active_jobs(active_jobs, job) do
+    Enum.reject(active_jobs, fn j -> j.id == job.id end)
+  end
+
   attr :drives, :map, required: true
-  attr :selected_drive, :integer, default: nil
+  attr :disc, :map, default: nil
   attr :loading_drive, :integer, default: nil
+  attr :selected_drive, :integer, default: nil
 
   defp drive_list(assigns) do
     ~H"""
@@ -113,6 +136,7 @@ defmodule JackWeb.RipperLive do
       <%= for {index, drive} <- @drives |> Enum.filter(fn {_, d} -> d.status != :not_attached end) |> Enum.sort_by(fn {i, _} -> i end) do %>
         <% is_loading = @loading_drive == index %>
         <% is_selected = @selected_drive == index %>
+        <% disc_loaded = (is_selected and @disc) && @disc.titles && map_size(@disc.titles) > 0 %>
         <div
           class={"card bg-base-200 cursor-pointer transition-all hover:shadow-lg #{if is_selected, do: "ring-2 ring-primary", else: ""}"}
           phx-click={if not is_loading, do: "select_drive"}
@@ -147,6 +171,14 @@ defmodule JackWeb.RipperLive do
                 <% end %>
               </div>
             </div>
+
+            <%= if disc_loaded do %>
+              <div class="mt-3 pt-3 border-t border-base-300">
+                <.link navigate={~p"/ripper/#{index}"} class="btn btn-primary btn-sm">
+                  <.icon name="hero-arrow-right" class="size-4 mr-1" /> View Details
+                </.link>
+              </div>
+            <% end %>
           </div>
         </div>
       <% end %>
@@ -175,68 +207,4 @@ defmodule JackWeb.RipperLive do
   defp disc_type_label(:dvd), do: "DVD"
   defp disc_type_label(:cd), do: "CD"
   defp disc_type_label(_), do: "Unknown"
-
-  attr :disc, :map, required: true
-
-  defp disc_info(assigns) do
-    ~H"""
-    <div class="card bg-base-200">
-      <div class="card-body">
-        <h2 class="card-title">
-          <.icon name="hero-circle-stack" class="size-5" />
-          {@disc.disc_name || "Unknown Disc"}
-        </h2>
-
-        <div class="grid gap-2 text-sm">
-          <div class="flex gap-2">
-            <span class="text-base-content/60">Type:</span>
-            <span>{@disc.disc_type}</span>
-          </div>
-          <div :if={@disc.volume_name} class="flex gap-2">
-            <span class="text-base-content/60">Volume:</span>
-            <span>{@disc.volume_name}</span>
-          </div>
-          <div :if={@disc.title_count} class="flex gap-2">
-            <span class="text-base-content/60">Titles:</span>
-            <span>{@disc.title_count}</span>
-          </div>
-        </div>
-
-        <div :if={@disc.titles && map_size(@disc.titles) > 0} class="mt-4">
-          <h3 class="font-semibold mb-2">Titles</h3>
-          <div class="overflow-x-auto">
-            <table class="table table-sm">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Name</th>
-                  <th>Duration</th>
-                  <th>Size</th>
-                </tr>
-              </thead>
-              <tbody>
-                <%= for {index, title} <- Enum.sort_by(@disc.titles, fn {i, _} -> i end) do %>
-                  <tr>
-                    <td>{index}</td>
-                    <td>{title.name || "Untitled"}</td>
-                    <td>{title.duration || "-"}</td>
-                    <td>{format_size(title.size_bytes)}</td>
-                  </tr>
-                <% end %>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
-    """
-  end
-
-  defp format_size(nil), do: "-"
-  defp format_size(bytes) when bytes < 1_048_576, do: "#{div(bytes, 1024)} KB"
-
-  defp format_size(bytes) when bytes < 1_073_741_824,
-    do: "#{Float.round(bytes / 1_048_576, 1)} MB"
-
-  defp format_size(bytes), do: "#{Float.round(bytes / 1_073_741_824, 1)} GB"
 end

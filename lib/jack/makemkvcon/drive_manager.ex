@@ -30,6 +30,14 @@ defmodule Jack.Makemkvcon.DriveManager do
     GenServer.cast(__MODULE__, :cancel_load)
   end
 
+  def cancel_load do
+    GenServer.cast(__MODULE__, :cancel_load)
+  end
+
+  def start_rip(drive_index, title_indices, output_path) do
+    GenServer.cast(__MODULE__, {:start_rip, drive_index, title_indices, output_path})
+  end
+
   def subscribe do
     Phoenix.PubSub.subscribe(Jack.PubSub, @topic)
   end
@@ -67,11 +75,18 @@ defmodule Jack.Makemkvcon.DriveManager do
 
   @impl true
   def handle_cast({:load_disc, drive_index}, state) do
-    spawn_task(fn -> Executor.info(drive_index) end, {:load_complete, drive_index})
+    already_loaded =
+      state.selected_drive == drive_index && state.parsed_state && state.parsed_state.disc
 
-    new_state = %{state | loading_drive: drive_index, selected_drive: drive_index}
-    broadcast_state(new_state)
-    {:noreply, new_state}
+    if already_loaded do
+      {:noreply, state}
+    else
+      spawn_task(fn -> Executor.info(drive_index) end, {:load_complete, drive_index})
+
+      new_state = %{state | loading_drive: drive_index, selected_drive: drive_index}
+      broadcast_state(new_state)
+      {:noreply, new_state}
+    end
   end
 
   @impl true

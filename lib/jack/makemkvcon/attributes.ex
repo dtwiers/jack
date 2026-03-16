@@ -23,7 +23,7 @@ defmodule Jack.Makemkvcon.Attributes do
     11 => :size_bytes,
     16 => :source_file,
     25 => :angle_count,
-    26 => :chapters,
+    26 => :segment_map,
     27 => :output_filename,
     28 => :language_code,
     29 => :language_name,
