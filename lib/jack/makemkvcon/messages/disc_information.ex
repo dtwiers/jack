@@ -11,4 +11,3 @@ defmodule Jack.Makemkvcon.Messages.DiscInformation do
 
   def maybe_new(_value), do: nil
 end
-

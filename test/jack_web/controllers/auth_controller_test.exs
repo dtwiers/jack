@@ -68,12 +68,12 @@ defmodule JackWeb.AuthControllerTest do
 
   describe "callback/2 integration" do
     @tag :integration
-    test "handles successful OIDC callback with real provider", %{conn: conn} do
+    test "handles successful OIDC callback with real provider" do
       assert true
     end
 
     @tag :integration
-    test "handles failed OIDC callback with real provider", %{conn: conn} do
+    test "handles failed OIDC callback with real provider" do
       assert true
     end
   end
