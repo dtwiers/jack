@@ -69,6 +69,7 @@ defmodule Jack.MixProject do
       {:bandit, "~> 1.5"},
       {:nimble_csv, "~> 1.3"},
       {:oban, "~> 2.19"},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:igniter, "~> 0.6", only: [:dev]},
       {:oidcc, "~> 3.7"},
       {:oidcc_plug, "~> 0.3"}
@@ -94,7 +95,13 @@ defmodule Jack.MixProject do
         "esbuild jack --minify",
         "phx.digest"
       ],
-      precommit: ["compile --warning-as-errors", "deps.unlock --unused", "format", "test"]
+      precommit: [
+        "compile --warning-as-errors",
+        "deps.unlock --unused",
+        "format",
+        "credo --strict",
+        "test"
+      ]
     ]
   end
 end
