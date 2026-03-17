@@ -23,34 +23,40 @@ defmodule JackWeb.Components.CancelJobModal do
         </p>
 
         <div class="flex flex-col gap-2 mt-2">
-          <button
+          <.button
             type="button"
-            class="btn btn-error btn-sm w-full"
+            variant="danger"
+            size="sm"
+            class="w-full"
             phx-click="delete_job"
             phx-value-job-id={@job_id}
             phx-target={@myself}
           >
             <.icon name="hero-trash" class="size-4" /> Delete Files & Record
-          </button>
+          </.button>
 
-          <button
+          <.button
             type="button"
-            class="btn btn-warning btn-sm w-full"
+            variant="warning"
+            size="sm"
+            class="w-full"
             phx-click="cancel_job"
             phx-value-job-id={@job_id}
             phx-target={@myself}
           >
             <.icon name="hero-x-mark" class="size-4" /> Keep Files, Cancel Rip
-          </button>
+          </.button>
 
-          <button
+          <.button
             type="button"
-            class="btn btn-ghost btn-sm w-full"
+            variant="ghost"
+            size="sm"
+            class="w-full"
             phx-click="close"
             phx-target={@myself}
           >
             Keep Ripping
-          </button>
+          </.button>
         </div>
       </div>
       <form method="dialog" class="modal-backdrop">

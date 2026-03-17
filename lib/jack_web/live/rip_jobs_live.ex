@@ -62,32 +62,26 @@ defmodule JackWeb.RipJobsLive do
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div class="flex snap-x gap-2 overflow-x-auto pb-1" id="rip-jobs-filters">
                 <%= for filter <- @filter_options do %>
-                  <.button
+                  <% count = filter_count(@jobs, filter) %>
+                  <button
                     id={"rip-jobs-filter-#{filter}"}
                     type="button"
                     phx-click="set_filter"
                     phx-value-filter={filter}
-                    class={
-                      "inline-flex shrink-0 items-center gap-2 rounded-sm border px-4 py-2 text-sm font-medium transition duration-200" <>
-                      if(@selected_filter == filter,
-                        do:
-                          " border-primary/40 bg-primary text-primary-content shadow-md shadow-primary/20",
-                        else:
-                          " border-base-300 bg-base-100/80 text-base-content/70 hover:border-primary/25 hover:text-base-content"
-                      )
-                    }
+                    class={[
+                      "inline-flex shrink-0 items-center gap-2 rounded-sm border px-4 py-2 text-sm font-medium transition duration-200",
+                      if @selected_filter == filter do
+                        "border-primary/40 bg-primary text-primary-content shadow-md shadow-primary/20"
+                      else
+                        "border-base-300 bg-base-100/80 text-base-content/70 hover:border-primary/25 hover:text-base-content"
+                      end
+                    ]}
                   >
                     <span>{filter_label(filter)}</span>
-                    <span class={[
-                      "rounded-full px-2 py-0.5 text-xs",
-                      if(@selected_filter == filter,
-                        do: "bg-primary-content/15 text-primary-content",
-                        else: "bg-base-200 text-base-content/60"
-                      )
-                    ]}>
-                      {filter_count(@jobs, filter)}
-                    </span>
-                  </.button>
+                    <.badge variant={:neutral} size={:xs}>
+                      {count}
+                    </.badge>
+                  </button>
                 <% end %>
               </div>
 
@@ -159,15 +153,15 @@ defmodule JackWeb.RipJobsLive do
                     <.link navigate={~p"/rips/#{job.id}"} class="btn btn-primary btn-sm">
                       <.icon name="hero-eye" class="size-4" /> View
                     </.link>
-                    <button
+                    <.button
                       id={"rip-job-delete-#{job.id}"}
-                      type="button"
-                      class="btn btn-error btn-outline btn-sm"
+                      variant="danger"
+                      size="sm"
                       phx-click="show_delete_modal"
                       phx-value-rip-id={job.id}
                     >
                       <.icon name="hero-trash" class="size-4" /> Delete
-                    </button>
+                    </.button>
                   </div>
                 </div>
 

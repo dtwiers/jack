@@ -87,30 +87,72 @@ defmodule JackWeb.CoreComponents do
 
       <.button>Send!</.button>
       <.button phx-click="go" variant="primary">Send!</.button>
+      <.button variant="secondary">Cancel</.button>
+      <.button variant="ghost">Ghost Button</.button>
+      <.button variant="outline">Outline Button</.button>
+      <.button variant="warning">Warning</.button>
+      <.button variant="danger">Delete</.button>
       <.button navigate={~p"/"}>Home</.button>
+      <.button size="sm" variant="primary">Small Button</.button>
+      <.button circle variant="ghost" size="sm">
+        <.icon name="hero-x-mark" class="size-4" />
+      </.button>
   """
   attr :rest, :global, include: ~w(href navigate patch method download name value disabled)
   attr :class, :string
-  attr :variant, :string, values: ~w(primary)
+  attr :variant, :string, values: ~w(primary secondary ghost outline warning danger)
+  attr :size, :string, values: ~w(xs sm md lg), default: "md"
+  attr :circle, :boolean, default: false
+  attr :loading, :boolean, default: false
   slot :inner_block, required: true
 
   def button(%{rest: rest} = assigns) do
-    variants = %{"primary" => "btn-primary", nil => "btn-primary btn-soft"}
+    variants = %{
+      "primary" => "btn-primary",
+      "secondary" => "btn-secondary",
+      "ghost" => "btn-ghost",
+      "outline" => "btn-outline",
+      "warning" => "btn-warning",
+      "danger" => "btn-error",
+      nil => "btn-primary btn-soft"
+    }
+
+    sizes = %{
+      "xs" => "btn-xs",
+      "sm" => "btn-sm",
+      "md" => "",
+      "lg" => "btn-lg"
+    }
 
     assigns =
       assign_new(assigns, :class, fn ->
-        ["btn", Map.fetch!(variants, assigns[:variant])]
+        [
+          "btn",
+          if(assigns[:circle], do: "btn-circle", else: ""),
+          Map.fetch!(variants, assigns[:variant]),
+          sizes[assigns[:size]],
+          if(assigns[:loading],
+            do: "phx-click-loading:opacity-75 phx-submit-loading:opacity-75",
+            else: ""
+          )
+        ]
       end)
 
     if rest[:href] || rest[:navigate] || rest[:patch] do
       ~H"""
       <.link class={@class} {@rest}>
+        <%= if @loading do %>
+          <.icon name="hero-arrow-path" class="size-4 mr-2 motion-safe:animate-spin" />
+        <% end %>
         {render_slot(@inner_block)}
       </.link>
       """
     else
       ~H"""
       <button class={@class} {@rest}>
+        <%= if @loading do %>
+          <.icon name="hero-arrow-path" class="size-4 mr-2 motion-safe:animate-spin" />
+        <% end %>
         {render_slot(@inner_block)}
       </button>
       """

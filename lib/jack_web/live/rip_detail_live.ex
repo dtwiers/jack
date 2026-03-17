@@ -44,14 +44,14 @@ defmodule JackWeb.RipDetailLive do
                 <.link navigate={~p"/rips"} class="btn btn-ghost btn-sm">
                   <.icon name="hero-arrow-left" class="size-4" /> Back
                 </.link>
-                <button
+                <.button
                   id="rip-detail-delete"
-                  type="button"
-                  class="btn btn-error btn-sm"
+                  variant="danger"
+                  size="sm"
                   phx-click="show_delete_modal"
                 >
                   <.icon name="hero-trash" class="size-4" /> Delete
-                </button>
+                </.button>
               </div>
             </div>
 

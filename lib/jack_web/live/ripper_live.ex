@@ -216,9 +216,9 @@ defmodule JackWeb.RipperLive do
                     <.icon name="hero-arrow-path" class="size-4 animate-spin" />
                     <span class="text-sm text-base-content/70">Loading...</span>
                   </span>
-                  <button type="button" class="btn btn-ghost btn-xs" phx-click="cancel_load">
+                  <.button type="button" variant="ghost" size="xs" phx-click="cancel_load">
                     Cancel
-                  </button>
+                  </.button>
                 <% else %>
                   <.badge variant={disc_badge_variant(drive.disc_type)} size={:xs} inverse>
                     {disc_type_label(drive.disc_type)}

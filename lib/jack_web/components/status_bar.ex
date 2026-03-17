@@ -20,9 +20,10 @@ defmodule JackWeb.Components.StatusBar do
           <span class="text-sm font-medium" id="status-bar-title">
             {status_title(@jobs, @scanning, @loading_drive)}
           </span>
-          <button
+          <.button
             type="button"
-            class="btn btn-ghost btn-xs"
+            variant="ghost"
+            size="xs"
             phx-click="toggle_minimize"
             phx-target={@myself}
           >
@@ -30,7 +31,7 @@ defmodule JackWeb.Components.StatusBar do
               name={if @minimized, do: "hero-chevron-up", else: "hero-chevron-down"}
               class="size-4"
             />
-          </button>
+          </.button>
         </div>
 
         <div :if={!@minimized} class="space-y-2" id="status-bar-content">
@@ -134,16 +135,16 @@ defmodule JackWeb.Components.StatusBar do
                 </div>
               </div>
 
-              <button
+              <.button
                 :if={job.status in [:starting, :ripping] && Map.has_key?(job, :rip_map)}
-                type="button"
-                class="btn btn-error btn-sm"
+                variant="danger"
+                size="sm"
                 phx-click="show_cancel_modal"
                 phx-value-job-id={job.id}
                 phx-value-disc-name={job.disc_name}
               >
                 Cancel
-              </button>
+              </.button>
             </div>
           <% end %>
 

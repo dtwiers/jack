@@ -32,24 +32,26 @@ defmodule JackWeb.DiscDetailLive do
                 <span class="text-sm text-base-content/70">
                   {@selected_titles |> MapSet.size()} of {map_size(@disc.titles)} selected
                 </span>
-                <button
+                <.button
                   type="button"
-                  class="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   phx-click="toggle_all_titles"
                 >
                   {if MapSet.equal?(@selected_titles, @disc.titles |> Map.keys() |> MapSet.new()),
                     do: "Deselect All",
                     else: "Select All"}
-                </button>
-                <button
+                </.button>
+                <.button
                   type="button"
-                  class="btn btn-ghost btn-sm"
+                  variant="ghost"
+                  size="sm"
                   phx-click="toggle_expand_all"
                 >
                   {if MapSet.equal?(@expanded_titles, @disc.titles |> Map.keys() |> MapSet.new()),
                     do: "Collapse All",
                     else: "Expand All"}
-                </button>
+                </.button>
                 <.button
                   phx-click="start_rip"
                   disabled={MapSet.size(@selected_titles) == 0}
@@ -329,9 +331,11 @@ defmodule JackWeb.DiscDetailLive do
                 </div>
               </div>
 
-              <button
+              <.button
                 type="button"
-                class="btn btn-ghost btn-sm btn-circle"
+                variant="ghost"
+                size="sm"
+                circle
                 phx-click="toggle_expand"
                 phx-value-index={index}
                 onclick="event.preventDefault()"
@@ -340,7 +344,7 @@ defmodule JackWeb.DiscDetailLive do
                   name={if is_expanded, do: "hero-chevron-up", else: "hero-chevron-down"}
                   class="size-4"
                 />
-              </button>
+              </.button>
             </div>
           </div>
 
