@@ -71,7 +71,7 @@ defmodule Jack.Makemkvcon.Job do
   end
 
   defp execute_operation(:info, args, callback) do
-    Runner.scan_drives(drive: args["drive"], callback: callback)
+    Runner.get_drive_info(drive: args["drive"], callback: callback)
   end
 
   defp execute_operation(:mkv, args, callback) do

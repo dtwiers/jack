@@ -67,8 +67,6 @@ defmodule JackWeb.DiscDetailLive do
           </div>
         </div>
       </div>
-
-      <.live_component module={JackWeb.Components.StatusBar} id="status-bar" jobs={@active_jobs} />
     </Layouts.ripper_app>
     """
   end
@@ -80,6 +78,9 @@ defmodule JackWeb.DiscDetailLive do
 
     drive_index = String.to_integer(drive_index_str)
     state = DriveManager.get_state()
+    jobs = RipManager.get_jobs()
+
+    push_status_bar(state.scanning, state.loading_drive, jobs)
 
     disc =
       if state.selected_drive == drive_index do
@@ -88,16 +89,12 @@ defmodule JackWeb.DiscDetailLive do
         nil
       end
 
-    jobs = RipManager.get_jobs()
-    active_jobs = Enum.filter(jobs, fn job -> job.status in [:starting, :ripping] end)
-
     {:ok,
      socket
      |> assign(:drive_index, drive_index)
      |> assign(:disc, disc)
      |> assign(:selected_titles, MapSet.new())
-     |> assign(:expanded_titles, MapSet.new())
-     |> assign(:active_jobs, active_jobs)}
+     |> assign(:expanded_titles, MapSet.new())}
   end
 
   @impl true
@@ -182,7 +179,20 @@ defmodule JackWeb.DiscDetailLive do
 
       titles_list = selected_titles |> MapSet.to_list() |> Enum.sort()
 
-      case RipManager.start_rip(scope, drive_index, disc_name, titles_list, output_path) do
+      title_sizes =
+        Enum.into(titles_list, %{}, fn idx ->
+          title = disc.titles[idx]
+          {idx, if(title, do: title.size_bytes, else: 0)}
+        end)
+
+      case RipManager.start_rip(
+             scope,
+             drive_index,
+             disc_name,
+             titles_list,
+             output_path,
+             title_sizes
+           ) do
         {:ok, _job_id} ->
           {:noreply,
            socket
@@ -198,6 +208,8 @@ defmodule JackWeb.DiscDetailLive do
 
   @impl true
   def handle_info({:state_updated, state}, socket) do
+    push_status_bar(state.scanning, state.loading_drive, nil)
+
     disc =
       if state.selected_drive == socket.assigns.drive_index do
         state.disc
@@ -210,22 +222,31 @@ defmodule JackWeb.DiscDetailLive do
 
   @impl true
   def handle_info({:rip_job_updated, job}, socket) do
-    active_jobs = socket.assigns.active_jobs
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_updated: job)
 
-    new_active_jobs = update_active_jobs(active_jobs, job)
-
-    {:noreply, assign(socket, :active_jobs, new_active_jobs)}
-  end
-
-  defp update_active_jobs(active_jobs, job) when job.status in [:starting, :ripping] do
-    case Enum.find_index(active_jobs, fn j -> j.id == job.id end) do
-      nil -> [job | active_jobs]
-      index -> List.replace_at(active_jobs, index, job)
+    if job.status in [:failed, :cancelled] do
+      Process.send_after(self(), {:dismiss_job, job.id}, 30_000)
     end
+
+    {:noreply, socket}
   end
 
-  defp update_active_jobs(active_jobs, job) do
-    Enum.reject(active_jobs, fn j -> j.id == job.id end)
+  @impl true
+  def handle_info({:rip_job_deleted, job_id}, socket) do
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info({:dismiss_job, job_id}, socket) do
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
+    {:noreply, socket}
+  end
+
+  defp push_status_bar(scanning, loading_drive, jobs) do
+    update = %{id: "status-bar", scanning: scanning, loading_drive: loading_drive}
+    update = if jobs, do: Map.put(update, :jobs, jobs), else: update
+    send_update(JackWeb.Components.StatusBar, update)
   end
 
   attr :disc, :map, required: true

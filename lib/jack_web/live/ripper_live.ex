@@ -44,8 +44,6 @@ defmodule JackWeb.RipperLive do
           />
         </div>
       </div>
-
-      <.live_component module={JackWeb.Components.StatusBar} id="status-bar" jobs={@active_jobs} />
     </Layouts.ripper_app>
     """
   end
@@ -58,22 +56,35 @@ defmodule JackWeb.RipperLive do
     state = DriveManager.get_state()
     jobs = RipManager.get_jobs()
 
-    active_jobs = Enum.filter(jobs, fn job -> job.status in [:starting, :ripping] end)
+    push_status_bar(
+      state.scanning,
+      state.loading_drive,
+      jobs,
+      state.scanning_progress,
+      state.loading_progress
+    )
 
     {:ok,
      socket
-     |> assign(:drive_manager, DriveManager)
      |> assign(:drives, state.drives)
      |> assign(:disc, state.disc)
      |> assign(:loading_drive, state.loading_drive)
      |> assign(:selected_drive, state.selected_drive)
-     |> assign(:scanning, false)
-     |> assign(:active_jobs, active_jobs)}
+     |> assign(:scanning, state.scanning)}
   end
 
   @impl true
   def handle_event("scan_drives", _params, socket) do
     DriveManager.scan_drives()
+
+    push_status_bar(
+      true,
+      socket.assigns.loading_drive,
+      [],
+      nil,
+      socket.assigns[:loading_progress]
+    )
+
     {:noreply, assign(socket, scanning: true)}
   end
 
@@ -95,34 +106,75 @@ defmodule JackWeb.RipperLive do
   end
 
   @impl true
+  def handle_event("show_cancel_modal", %{"job-id" => job_id, "disc-name" => disc_name}, socket) do
+    send_update(JackWeb.Components.StatusBar,
+      id: "status-bar",
+      show_cancel_modal: %{job_id: job_id, disc_name: disc_name}
+    )
+
+    send_update(JackWeb.Components.CancelJobModal,
+      id: "cancel-job-modal",
+      job_id: job_id,
+      disc_name: disc_name,
+      show: true
+    )
+
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_info({:state_updated, state}, socket) do
+    push_status_bar(
+      state.scanning,
+      state.loading_drive,
+      nil,
+      state.scanning_progress,
+      state.loading_progress
+    )
+
     {:noreply,
      socket
      |> assign(:drives, state.drives)
      |> assign(:disc, state.disc)
      |> assign(:loading_drive, state.loading_drive)
      |> assign(:selected_drive, state.selected_drive)
-     |> assign(:scanning, false)}
+     |> assign(:scanning, state.scanning)}
   end
 
   @impl true
   def handle_info({:rip_job_updated, job}, socket) do
-    active_jobs = socket.assigns.active_jobs
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_updated: job)
 
-    new_active_jobs = update_active_jobs(active_jobs, job)
-
-    {:noreply, assign(socket, :active_jobs, new_active_jobs)}
-  end
-
-  defp update_active_jobs(active_jobs, job) when job.status in [:starting, :ripping] do
-    case Enum.find_index(active_jobs, fn j -> j.id == job.id end) do
-      nil -> [job | active_jobs]
-      index -> List.replace_at(active_jobs, index, job)
+    if job.status in [:failed, :cancelled] do
+      Process.send_after(self(), {:dismiss_job, job.id}, 30_000)
     end
+
+    {:noreply, socket}
   end
 
-  defp update_active_jobs(active_jobs, job) do
-    Enum.reject(active_jobs, fn j -> j.id == job.id end)
+  @impl true
+  def handle_info({:rip_job_deleted, job_id}, socket) do
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info({:dismiss_job, job_id}, socket) do
+    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
+    {:noreply, socket}
+  end
+
+  defp push_status_bar(scanning, loading_drive, jobs, scanning_progress, loading_progress) do
+    update = %{
+      id: "status-bar",
+      scanning: scanning,
+      loading_drive: loading_drive,
+      scanning_progress: scanning_progress,
+      loading_progress: loading_progress
+    }
+
+    update = if jobs, do: Map.put(update, :jobs, jobs), else: update
+    send_update(JackWeb.Components.StatusBar, update)
   end
 
   attr :drives, :map, required: true

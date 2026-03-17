@@ -6,6 +6,7 @@ defmodule Jack.Makemkvcon.Executor do
 
   @type rip_result :: {:ok, String.t()} | {:error, String.t()}
 
+  @callback scan(opts :: keyword()) :: String.t()
   @callback info(drive :: non_neg_integer(), opts :: keyword()) :: String.t()
   @callback rip(
               drive :: non_neg_integer(),
@@ -21,6 +22,11 @@ defmodule Jack.Makemkvcon.Executor do
   """
   def executor do
     Application.get_env(:jack, :makemkvcon_executor, Jack.Makemkvcon.Executor.Default)
+  end
+
+  @doc "Delegate to configured executor"
+  def scan(opts \\ []) do
+    executor().scan(opts)
   end
 
   @doc "Delegate to configured executor"

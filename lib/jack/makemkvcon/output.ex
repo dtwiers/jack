@@ -19,8 +19,12 @@ defmodule Jack.Makemkvcon.Output do
 
   @doc """
   Accumulate state from raw makemkvcon output.
+  Accepts either a binary string or a pre-parsed State struct.
   """
-  def accumulate_state(output, initial_state \\ nil) when is_binary(output) do
+  def accumulate_state(output, initial_state \\ nil)
+  def accumulate_state(%State{} = state, _initial_state), do: state
+
+  def accumulate_state(output, initial_state) when is_binary(output) do
     state = initial_state || State.new()
 
     output

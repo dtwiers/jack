@@ -112,6 +112,22 @@ defmodule JackWeb.Layouts do
       </div>
     </main>
 
+    <.live_component module={JackWeb.Components.StatusBar} id="status-bar" />
+
+    <.live_component
+      module={JackWeb.Components.CancelJobModal}
+      id="cancel-job-modal"
+      job_id={
+        if assigns[:show_cancel_modal], do: Map.get(assigns[:show_cancel_modal], :job_id), else: nil
+      }
+      disc_name={
+        if assigns[:show_cancel_modal],
+          do: Map.get(assigns[:show_cancel_modal], :disc_name),
+          else: nil
+      }
+      show={assigns[:show_cancel_modal] != nil}
+    />
+
     <.flash_group flash={@flash} />
     """
   end

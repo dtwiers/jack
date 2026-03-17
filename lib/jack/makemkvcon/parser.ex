@@ -77,10 +77,11 @@ defmodule Jack.Makemkvcon.Parser do
 
   defp parse_disc_type(flags) do
     case String.to_integer(flags) do
-      0 -> :cd
+      0 -> :unknown
       1 -> :dvd
       12 -> :blu_ray
       28 -> :blu_ray
+      _ -> :unknown
     end
   end
 

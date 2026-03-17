@@ -19,7 +19,7 @@ defmodule Jack.Makemkvcon do
   Scan a specific drive by index.
   """
   def scan_drive(drive_index \\ 0) do
-    Runner.scan_drives(drive: drive_index)
+    Runner.get_drive_info(drive: drive_index)
   end
 
   @doc """

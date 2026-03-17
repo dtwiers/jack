@@ -37,7 +37,9 @@ defmodule JackWeb.RipperLiveTest do
       CINFO:2,0,"Test Disc"
       """
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
@@ -55,7 +57,9 @@ defmodule JackWeb.RipperLiveTest do
       TCOUNT:0
       """
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
@@ -64,6 +68,37 @@ defmodule JackWeb.RipperLiveTest do
       html = render(lv)
       assert html =~ "DISC1"
       refute html =~ "Unknown Drive"
+    end
+
+    test "shows scan progress details in status bar", %{conn: conn} do
+      DriveManager.reset()
+      {:ok, lv, _html} = live(conn, ~p"/ripper")
+
+      send(lv.pid, {
+        :state_updated,
+        %{
+          drives: %{},
+          disc: nil,
+          loading_drive: nil,
+          loading_progress: nil,
+          selected_drive: nil,
+          scanning: true,
+          scanning_progress: %{
+            current_item_name: "Reading drive metadata",
+            operation_name: "Scanning drives",
+            title_progress: 42.0,
+            total_progress: 42.0
+          }
+        }
+      })
+
+      Process.sleep(10)
+
+      html = render(lv)
+
+      assert html =~ "Reading drive metadata"
+      assert html =~ "Scanning drives"
+      assert html =~ "42.0%"
     end
   end
 
@@ -83,7 +118,9 @@ defmodule JackWeb.RipperLiveTest do
       TINFO:0,11,0,"5000000000"
       """
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
@@ -92,7 +129,9 @@ defmodule JackWeb.RipperLiveTest do
 
       assert html =~ "TESTDISC"
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> disc_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, _opts ->
+        Output.accumulate_state(disc_output)
+      end)
 
       lv
       |> element("div[phx-click='select_drive']")
@@ -117,7 +156,9 @@ defmodule JackWeb.RipperLiveTest do
       TINFO:0,11,0,"5000000000"
       """
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
@@ -126,7 +167,9 @@ defmodule JackWeb.RipperLiveTest do
 
       assert html =~ "TESTDISC"
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> disc_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, _opts ->
+        Output.accumulate_state(disc_output)
+      end)
 
       lv
       |> element("div[phx-click='select_drive']")

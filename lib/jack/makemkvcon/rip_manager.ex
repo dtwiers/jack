@@ -5,6 +5,7 @@ defmodule Jack.Makemkvcon.RipManager do
   """
 
   use GenServer
+  require Logger
 
   alias Jack.Makemkvcon.Executor
   alias Jack.Media
@@ -21,13 +22,17 @@ defmodule Jack.Makemkvcon.RipManager do
       :drive_index,
       :disc_name,
       :titles,
+      :title_sizes,
       :output_path,
       :status,
       :current_title,
+      :current_item_name,
       :title_progress,
       :total_progress,
       :error_message,
-      :started_at
+      :started_at,
+      :pid,
+      :os_pid
     ]
 
     @type t :: %__MODULE__{
@@ -37,13 +42,17 @@ defmodule Jack.Makemkvcon.RipManager do
             drive_index: non_neg_integer(),
             disc_name: String.t(),
             titles: [non_neg_integer()],
+            title_sizes: %{non_neg_integer() => non_neg_integer()},
             output_path: String.t(),
-            status: :starting | :ripping | :completed | :failed,
+            status: :starting | :ripping | :completed | :failed | :cancelled,
             current_title: non_neg_integer() | nil,
+            current_item_name: String.t() | nil,
             title_progress: float(),
             total_progress: float(),
             error_message: String.t() | nil,
-            started_at: DateTime.t()
+            started_at: DateTime.t(),
+            pid: pid() | nil,
+            os_pid: non_neg_integer() | nil
           }
   end
 
@@ -51,10 +60,17 @@ defmodule Jack.Makemkvcon.RipManager do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  def start_rip(user_scope, drive_index, disc_name, title_indices, output_path) do
+  def start_rip(
+        user_scope,
+        drive_index,
+        disc_name,
+        title_indices,
+        output_path,
+        title_sizes \\ %{}
+      ) do
     GenServer.call(
       __MODULE__,
-      {:start_rip, user_scope, drive_index, disc_name, title_indices, output_path}
+      {:start_rip, user_scope, drive_index, disc_name, title_indices, output_path, title_sizes}
     )
   end
 
@@ -64,6 +80,14 @@ defmodule Jack.Makemkvcon.RipManager do
 
   def get_job(job_id) do
     GenServer.call(__MODULE__, {:get_job, job_id})
+  end
+
+  def cancel_rip(job_id) do
+    GenServer.call(__MODULE__, {:cancel_rip, job_id})
+  end
+
+  def delete_rip(job_id) do
+    GenServer.call(__MODULE__, {:delete_rip, job_id})
   end
 
   def subscribe do
@@ -84,18 +108,8 @@ defmodule Jack.Makemkvcon.RipManager do
   end
 
   @impl true
-  def handle_call(:get_jobs, _from, state) do
-    {:reply, Map.values(state.jobs), state}
-  end
-
-  @impl true
-  def handle_call({:get_job, job_id}, _from, state) do
-    {:reply, Map.get(state.jobs, job_id), state}
-  end
-
-  @impl true
   def handle_call(
-        {:start_rip, user_scope, drive_index, disc_name, title_indices, output_path},
+        {:start_rip, user_scope, drive_index, disc_name, title_indices, output_path, title_sizes},
         _from,
         state
       ) do
@@ -110,18 +124,22 @@ defmodule Jack.Makemkvcon.RipManager do
           drive_index: drive_index,
           disc_name: disc_name,
           titles: title_indices,
+          title_sizes: title_sizes,
           output_path: output_path,
           status: :starting,
           current_title: nil,
+          current_item_name: nil,
           title_progress: 0.0,
           total_progress: 0.0,
-          started_at: DateTime.utc_now()
+          started_at: DateTime.utc_now(),
+          pid: nil
         }
 
-        spawn_rip_task(job, rip)
-        broadcast_job_update(job)
+        task_pid = spawn_rip_task(job, rip)
+        job_with_pid = %{job | pid: task_pid}
+        broadcast_job_update(job_with_pid)
 
-        {:reply, {:ok, job_id}, %{state | jobs: Map.put(state.jobs, job_id, job)}}
+        {:reply, {:ok, job_id}, %{state | jobs: Map.put(state.jobs, job_id, job_with_pid)}}
 
       {:error, changeset} ->
         {:reply, {:error, changeset}, state}
@@ -129,8 +147,75 @@ defmodule Jack.Makemkvcon.RipManager do
   end
 
   @impl true
+  def handle_call(:get_jobs, _from, state) do
+    {:reply, Map.values(state.jobs), state}
+  end
+
+  @impl true
+  def handle_call({:get_job, job_id}, _from, state) do
+    {:reply, Map.get(state.jobs, job_id), state}
+  end
+
+  @impl true
+  def handle_call({:cancel_rip, job_id}, _from, state) do
+    case Map.get(state.jobs, job_id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      job ->
+        if job.pid && Process.alive?(job.pid) do
+          Logger.info("Cancelling rip job #{job_id}, killing PID #{inspect(job.pid)}")
+          Process.exit(job.pid, :kill)
+        end
+
+        kill_os_process(job.os_pid)
+        safe_update_rip_status(job.rip_id, :cancelled)
+
+        updated_job = %{job | status: :cancelled, pid: nil}
+        broadcast_job_update(updated_job)
+
+        {:reply, :ok, %{state | jobs: Map.put(state.jobs, job_id, updated_job)}}
+    end
+  end
+
+  @impl true
+  def handle_call({:delete_rip, job_id}, _from, state) do
+    case Map.get(state.jobs, job_id) do
+      nil ->
+        {:reply, {:error, :not_found}, state}
+
+      job ->
+        if job.pid && Process.alive?(job.pid) do
+          Logger.info("Deleting rip job #{job_id}, killing PID #{inspect(job.pid)}")
+          Process.exit(job.pid, :kill)
+        end
+
+        kill_os_process(job.os_pid)
+        safe_delete_rip(job.rip_id)
+        delete_output_files(job.output_path)
+
+        {_, new_jobs} = Map.pop(state.jobs, job_id)
+        Phoenix.PubSub.broadcast(Jack.PubSub, @topic, {:rip_job_deleted, job_id})
+
+        {:reply, :ok, %{state | jobs: new_jobs}}
+    end
+  end
+
+  @impl true
   def handle_cast(:reset, _state) do
     {:noreply, %{jobs: %{}}}
+  end
+
+  @impl true
+  def handle_info({:rip_os_pid, job_id, os_pid}, state) do
+    case Map.get(state.jobs, job_id) do
+      nil ->
+        {:noreply, state}
+
+      job ->
+        updated_job = %{job | os_pid: os_pid}
+        {:noreply, %{state | jobs: Map.put(state.jobs, job_id, updated_job)}}
+    end
   end
 
   @impl true
@@ -155,11 +240,15 @@ defmodule Jack.Makemkvcon.RipManager do
       job ->
         {status, error} =
           case result do
-            {:ok, _} -> {:completed, nil}
-            {:error, msg} -> {:failed, msg}
+            {:ok, _} ->
+              {:completed, nil}
+
+            {:error, msg} ->
+              Logger.error("Rip job #{job_id} (#{job.disc_name}) failed:\n#{msg}")
+              {:failed, msg}
           end
 
-        safe_update_rip_status(job.rip_id, status)
+        safe_update_rip_status(job.rip_id, status, error)
 
         updated_job = %{job | status: status, error_message: error}
         broadcast_job_update(updated_job)
@@ -187,55 +276,102 @@ defmodule Jack.Makemkvcon.RipManager do
   defp spawn_rip_task(job, rip) do
     parent = self()
 
-    spawn(fn ->
-      try do
-        send(parent, {:rip_progress, job.id, %{status: :ripping, current_title: hd(job.titles)}})
+    pid =
+      spawn(fn ->
+        # Trap exits so we can clean up the port (and thus kill makemkvcon) on cancel.
+        Process.flag(:trap_exit, true)
 
-        safe_update_rip_status(rip.id, :ripping)
+        try do
+          send(
+            parent,
+            {:rip_progress, job.id, %{status: :ripping, current_title: hd(job.titles)}}
+          )
 
-        result = run_rip_with_progress(job, parent)
+          safe_update_rip_status(rip.id, :ripping)
 
-        send(parent, {:rip_complete, job.id, result})
-      rescue
-        _ -> send(parent, {:rip_complete, job.id, {:error, "Process terminated"}})
-      catch
-        :exit, _ -> send(parent, {:rip_complete, job.id, {:error, "Process exited"}})
-      end
-    end)
+          result = run_rip_with_progress(job, parent)
+
+          send(parent, {:rip_complete, job.id, result})
+        rescue
+          e ->
+            Logger.error("Rip job #{job.id} rescue: #{inspect(e)}")
+            send(parent, {:rip_complete, job.id, {:error, "Process terminated: #{inspect(e)}"}})
+        catch
+          :exit, reason ->
+            Logger.info("Rip job #{job.id} cancelled (exit: #{inspect(reason)})")
+
+          what, value ->
+            Logger.error("Rip job #{job.id} caught #{what}: #{inspect(value)}")
+
+            send(
+              parent,
+              {:rip_complete, job.id, {:error, "Process error: #{inspect({what, value})}"}}
+            )
+        end
+      end)
+
+    pid
   end
 
-  defp safe_update_rip_status(rip_id, status) do
-    update_rip_status(rip_id, status)
+  defp safe_update_rip_status(rip_id, status, error_message \\ nil) do
+    update_rip_status(rip_id, status, error_message)
   rescue
     _ -> {:error, :failed}
   catch
     _, _ -> {:error, :failed}
   end
 
-  defp run_rip_with_progress(job, _parent) do
-    result = Executor.rip(job.drive_index, job.titles, job.output_path)
-
-    case result do
-      {:ok, output} ->
-        {:ok, output}
-
-      {:error, output} ->
-        {:error, output}
-    end
+  defp run_rip_with_progress(job, parent) do
+    Executor.rip(
+      job.drive_index,
+      job.titles,
+      job.output_path,
+      parent: parent,
+      job_id: job.id,
+      title_sizes: job.title_sizes
+    )
   end
 
   defp update_job_progress(job, progress_data) do
     %{job | title_progress: progress_data[:title_progress] || job.title_progress}
     |> Map.put(:total_progress, progress_data[:total_progress] || job.total_progress)
+    |> Map.put(:current_item_name, progress_data[:current_item_name] || job.current_item_name)
     |> Map.put(:current_title, progress_data[:current_title] || job.current_title)
     |> Map.put(:status, progress_data[:status] || job.status)
   end
 
-  defp update_rip_status(rip_id, status) do
-    Media.update_rip_status(rip_id, status)
+  defp update_rip_status(rip_id, status, error_message) do
+    Media.update_rip_status(rip_id, status, error_message)
   end
 
   defp broadcast_job_update(job) do
     Phoenix.PubSub.broadcast(Jack.PubSub, @topic, {:rip_job_updated, job})
+  end
+
+  defp safe_delete_rip(rip_id) do
+    Media.delete_rip(rip_id)
+  rescue
+    _ -> {:error, :not_found}
+  catch
+    _, _ -> {:error, :not_found}
+  end
+
+  defp kill_os_process(nil), do: :ok
+
+  defp kill_os_process(os_pid) do
+    Logger.info("Sending SIGKILL to makemkvcon OS PID #{os_pid}")
+    System.cmd("kill", ["-9", to_string(os_pid)], stderr_to_stdout: true)
+  rescue
+    _ -> :ok
+  end
+
+  defp delete_output_files(output_path) do
+    case File.rm_rf(output_path) do
+      {:ok, _} ->
+        Logger.info("Deleted output files at #{output_path}")
+
+      {:error, reason, _} ->
+        Logger.warning("Failed to delete output files at #{output_path}: #{inspect(reason)}")
+    end
   end
 end

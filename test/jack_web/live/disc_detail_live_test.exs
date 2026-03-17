@@ -5,7 +5,7 @@ defmodule JackWeb.DiscDetailLiveTest do
   import Phoenix.LiveViewTest
   import Jack.AccountsFixtures
 
-  alias Jack.Makemkvcon.{DriveManager, RipManager}
+  alias Jack.Makemkvcon.{DriveManager, Output, RipManager}
 
   setup :set_mox_global
   setup :verify_on_exit!
@@ -33,13 +33,17 @@ defmodule JackWeb.DiscDetailLiveTest do
       CINFO:2,0,"Test Movie"
       """
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       {:ok, lv, _html} = live(conn, ~p"/ripper")
       render_hook(lv, "scan_drives", %{})
       Process.sleep(10)
 
-      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> scan_output end)
+      stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, _opts ->
+        Output.accumulate_state(scan_output)
+      end)
 
       lv
       |> element("div[phx-click='select_drive']")
@@ -207,13 +211,17 @@ defmodule JackWeb.DiscDetailLiveTest do
     TCOUNT:0
     """
 
-    stub(Jack.Makemkvcon.ExecutorMock, :info, fn 9999, [] -> scan_output end)
+    stub(Jack.Makemkvcon.ExecutorMock, :scan, fn _opts ->
+      Output.accumulate_state(scan_output)
+    end)
 
     {:ok, lv, _html} = live(conn, ~p"/ripper")
     render_hook(lv, "scan_drives", %{})
     Process.sleep(10)
 
-    stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, [] -> disc_output end)
+    stub(Jack.Makemkvcon.ExecutorMock, :info, fn 0, _opts ->
+      Output.accumulate_state(disc_output)
+    end)
 
     lv
     |> element("div[phx-click='select_drive']")

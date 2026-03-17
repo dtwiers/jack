@@ -149,10 +149,31 @@ defmodule Jack.Media do
   Updates the status of a rip by ID.
   Used by RipManager to update status during rip process.
   """
-  def update_rip_status(rip_id, status) do
+  def update_rip_status(rip_id, status, error_message \\ nil) do
+    case Repo.get(Rip, rip_id) do
+      nil ->
+        {:error, :not_found}
+
+      rip ->
+        changeset = Ecto.Changeset.change(rip, status: status)
+
+        changeset =
+          if error_message,
+            do: Ecto.Changeset.change(changeset, error_message: error_message),
+            else: changeset
+
+        Repo.update(changeset)
+    end
+  end
+
+  @doc """
+  Deletes a rip by ID.
+  Used by RipManager when user chooses to delete files and DB record.
+  """
+  def delete_rip(rip_id) do
     case Repo.get(Rip, rip_id) do
       nil -> {:error, :not_found}
-      rip -> Repo.update(Ecto.Changeset.change(rip, status: status))
+      rip -> Repo.delete(rip)
     end
   end
 end

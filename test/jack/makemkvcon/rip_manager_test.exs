@@ -80,6 +80,28 @@ defmodule Jack.Makemkvcon.RipManagerTest do
 
       wait_for_job_status(job_id, :completed)
     end
+
+    test "persists error message on failure", %{scope: scope} do
+      import ExUnit.CaptureLog
+
+      stub(Jack.Makemkvcon.ExecutorMock, :rip, fn _drive, _titles, _output, _opts ->
+        {:error, "makemkvcon error: disc not found"}
+      end)
+
+      capture_log(fn ->
+        {:ok, job_id} = RipManager.start_rip(scope, 0, "Test Disc", [0], "/tmp/test_output")
+
+        wait_for_job_status(job_id, :failed)
+
+        job = RipManager.get_job(job_id)
+        assert job.status == :failed
+        assert job.error_message =~ "makemkvcon error"
+
+        rip = Jack.Repo.get!(Jack.Media.Rip, job.rip_id)
+        assert rip.status == :failed
+        assert rip.error_message =~ "makemkvcon error"
+      end)
+    end
   end
 
   describe "reset/0" do
@@ -97,6 +119,59 @@ defmodule Jack.Makemkvcon.RipManagerTest do
 
       RipManager.reset()
       assert RipManager.get_jobs() == []
+    end
+  end
+
+  describe "cancel_rip/1" do
+    setup :verify_on_exit!
+
+    test "cancels a running job", %{scope: scope} do
+      parent = self()
+
+      stub(Jack.Makemkvcon.ExecutorMock, :rip, fn _drive, _titles, _output, _opts ->
+        send(parent, :rip_started)
+        Process.sleep(1000)
+        {:ok, "success"}
+      end)
+
+      {:ok, job_id} = RipManager.start_rip(scope, 0, "Test Disc", [0], "/tmp/test_output")
+
+      assert_receive :rip_started, 1000
+
+      assert :ok = RipManager.cancel_rip(job_id)
+
+      job = RipManager.get_job(job_id)
+      assert job.status == :cancelled
+
+      rip = Jack.Repo.get!(Jack.Media.Rip, job.rip_id)
+      assert rip.status == :cancelled
+    end
+
+    test "returns error for non-existent job" do
+      assert {:error, :not_found} = RipManager.cancel_rip("nonexistent")
+    end
+  end
+
+  describe "delete_rip/1" do
+    setup :verify_on_exit!
+
+    test "deletes a job and its files", %{scope: scope} do
+      File.mkdir_p!("/tmp/test_delete_rip")
+
+      stub(Jack.Makemkvcon.ExecutorMock, :rip, fn _drive, _titles, _output, _opts ->
+        {:ok, "success"}
+      end)
+
+      {:ok, job_id} = RipManager.start_rip(scope, 0, "Test Disc", [0], "/tmp/test_delete_rip")
+
+      wait_for_job_status(job_id, :completed)
+
+      assert :ok = RipManager.delete_rip(job_id)
+      assert RipManager.get_job(job_id) == nil
+    end
+
+    test "returns error for non-existent job" do
+      assert {:error, :not_found} = RipManager.delete_rip("nonexistent")
     end
   end
 

@@ -396,5 +396,6 @@ And **never** do this:
 - When being asked to fix an issue, if it's an issue that's reasonably able to be tested, create a test(s) for the issue, verify that it fails with the same error message or behavior you're being asked to fix, then fix the problem and verify the test(s) pass.
 - Do not create superfluous tests or tests that test the wrong thing.
 - When adding comments, keep them concise. Emphasize answering the "why" rather than the "what" - instead of "what", prefer self-documenting code. Comments describing a "what" should be rare and limited to instances where the language isn't expressive enough, or the situation is confusing and we need a quick explanation of what's going on.
+- Always run `mix precommit` before finishing up and clear up any problems with it (format, credo, test failures, or test coverage).
 
 <!-- usage-rules-end -->

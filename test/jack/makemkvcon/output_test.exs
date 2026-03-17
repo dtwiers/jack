@@ -38,7 +38,7 @@ defmodule Jack.Makemkvcon.OutputTest do
       assert %DriveScanMessage{
                index: 1,
                status: :not_attached,
-               disc_type: :cd,
+               disc_type: :unknown,
                device_name: "",
                drive_name: "",
                disc_name: ""
