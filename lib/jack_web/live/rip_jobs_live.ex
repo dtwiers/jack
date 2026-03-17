@@ -67,15 +67,15 @@ defmodule JackWeb.RipJobsLive do
                     type="button"
                     phx-click="set_filter"
                     phx-value-filter={filter}
-                    class={[
-                      "inline-flex shrink-0 items-center gap-2 rounded-sm border px-4 py-2 text-sm font-medium transition duration-200",
+                    class={
+                      "inline-flex shrink-0 items-center gap-2 rounded-sm border px-4 py-2 text-sm font-medium transition duration-200" <>
                       if(@selected_filter == filter,
                         do:
-                          "border-primary/40 bg-primary text-primary-content shadow-md shadow-primary/20",
+                          " border-primary/40 bg-primary text-primary-content shadow-md shadow-primary/20",
                         else:
-                          "border-base-300 bg-base-100/80 text-base-content/70 hover:border-primary/25 hover:text-base-content"
+                          " border-base-300 bg-base-100/80 text-base-content/70 hover:border-primary/25 hover:text-base-content"
                       )
-                    ]}
+                    }
                   >
                     <span>{filter_label(filter)}</span>
                     <span class={[

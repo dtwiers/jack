@@ -6,10 +6,9 @@ defmodule Jack.Makemkvcon.Job do
 
   use Oban.Worker, queue: :rip, max_attempts: 3
 
-  alias Jack.Makemkvcon.Job.PubSub
-  alias Jack.Makemkvcon.Runner
+  alias Jack.Makemkvcon.{Executor, Job.PubSub}
 
-  @type operation :: :info | :mkv | :backup
+  @type operation :: :info | :mkv
 
   @doc """
   Schedule an info/scan job.
@@ -33,21 +32,6 @@ defmodule Jack.Makemkvcon.Job do
     )
   end
 
-  @doc """
-  Schedule a backup job.
-  """
-  def schedule_backup(drive, output_dir, opts \\ []) do
-    schedule(
-      %{
-        operation: :backup,
-        drive: drive,
-        output_dir: output_dir,
-        decrypt: Keyword.get(opts, :decrypt, false)
-      },
-      opts
-    )
-  end
-
   defp schedule(args, opts) do
     __MODULE__.new(args, schedule_in: Keyword.get(opts, :in, 0))
     |> Oban.insert()
@@ -62,33 +46,15 @@ defmodule Jack.Makemkvcon.Job do
       PubSub.broadcast_progress(job_id, state, line)
     end
 
-    result = execute_operation(operation, args, callback)
-
-    case result.exit_code do
-      0 -> {:ok, %{state: result.state}}
-      code -> {:error, "makemkvcon exited with code #{code}"}
-    end
+    execute_operation(operation, args, callback)
   end
 
   defp execute_operation(:info, args, callback) do
-    Runner.get_drive_info(drive: args["drive"], callback: callback)
+    Executor.info(args["drive"], callback: callback)
   end
 
   defp execute_operation(:mkv, args, callback) do
-    Runner.rip(
-      args["drive"],
-      args["titles"],
-      args["output_dir"],
-      callback: callback
-    )
-  end
-
-  defp execute_operation(:backup, args, callback) do
-    Runner.backup(
-      args["drive"],
-      args["output_dir"],
-      decrypt: args["decrypt"],
-      callback: callback
-    )
+    titles = String.split(args["titles"], ",") |> Enum.map(&String.to_integer/1)
+    Executor.rip(args["drive"], titles, args["output_dir"], callback: callback)
   end
 end

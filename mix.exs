@@ -16,7 +16,6 @@ defmodule Jack.MixProject do
         summary: [threshold: 90],
         ignore_modules: [
           ~r/Jack\.Makemkvcon\.Executor\.Default$/,
-          ~r/Jack\.Makemkvcon\.RipRunner$/,
           ~r/Jack\.Makemkvcon\.Runner$/,
           ~r/Jack\.Makemkvcon\.Ports\.DriveServer$/,
           ~r/^MakemkvconParser$/,

@@ -4,10 +4,12 @@ defmodule Jack.Makemkvcon.Executor do
   Allows mocking in tests via Mox.
   """
 
+  alias Jack.Makemkvcon.State
+
   @type rip_result :: {:ok, String.t()} | {:error, String.t()}
 
-  @callback scan(opts :: keyword()) :: String.t()
-  @callback info(drive :: non_neg_integer(), opts :: keyword()) :: String.t()
+  @callback scan(opts :: keyword()) :: State.t()
+  @callback info(drive :: non_neg_integer(), opts :: keyword()) :: State.t()
   @callback rip(
               drive :: non_neg_integer(),
               titles :: [non_neg_integer()],

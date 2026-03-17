@@ -42,21 +42,4 @@ defmodule Jack.Makemkvcon.JobTest do
       assert job.args[:titles] == "all"
     end
   end
-
-  describe "schedule_backup/3" do
-    test "schedules a backup job" do
-      {:ok, job} = Job.schedule_backup(0, "/output/path")
-
-      assert job.args[:operation] == :backup
-      assert job.args[:drive] == 0
-      assert job.args[:output_dir] == "/output/path"
-      assert job.args[:decrypt] == false
-    end
-
-    test "schedules a backup job with decrypt option" do
-      {:ok, job} = Job.schedule_backup(0, "/output/path", decrypt: true)
-
-      assert job.args[:decrypt] == true
-    end
-  end
 end

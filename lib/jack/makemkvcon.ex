@@ -3,37 +3,35 @@ defmodule Jack.Makemkvcon do
   Main API for interacting with makemkvcon.
   """
 
-  alias Jack.Makemkvcon.Job
-  alias Jack.Makemkvcon.Output
-  alias Jack.Makemkvcon.Runner
-  alias Jack.Makemkvcon.State
+  alias Jack.Makemkvcon.{Executor, Job, Output, Runner, State}
 
   @doc """
   Scan all drives and return disc information.
   """
   def scan_drives do
-    Runner.scan_drives()
+    Executor.scan()
   end
 
   @doc """
   Scan a specific drive by index.
   """
   def scan_drive(drive_index \\ 0) do
-    Runner.get_drive_info(drive: drive_index)
+    Executor.info(drive_index)
   end
 
   @doc """
   Rip titles from a disc.
   """
   def rip(drive_index, titles, output_dir, opts \\ []) do
-    Runner.rip(drive_index, titles, output_dir, opts)
+    Executor.rip(drive_index, titles, output_dir, opts)
   end
 
   @doc """
   Backup a disc.
   """
-  def backup(drive_index, output_dir, opts \\ []) do
-    Runner.backup(drive_index, output_dir, opts)
+  def backup(_drive_index, _output_dir, _opts \\ []) do
+    # Backup functionality removed - not needed for current app
+    raise "Backup functionality has been removed"
   end
 
   @doc """
@@ -89,7 +87,7 @@ defmodule Jack.Makemkvcon do
   @doc """
   Schedule a backup job via Oban.
   """
-  def schedule_backup(drive, output_dir, opts \\ []) do
-    Job.schedule_backup(drive, output_dir, opts)
+  def schedule_backup(_drive, _output_dir, _opts \\ []) do
+    raise "Backup functionality has been removed"
   end
 end
