@@ -43,6 +43,25 @@ defmodule Jack.Makemkvcon.RipManagerTest do
       assert String.length(job_id) == 32
 
       wait_for_job_status(job_id, :completed)
+
+      assert length(Jack.Media.list_rips(scope)) == 2
+    end
+
+    test "creates one persisted rip per selected title", %{scope: scope} do
+      stub(Jack.Makemkvcon.ExecutorMock, :rip, fn _drive, _titles, output, _opts ->
+        File.mkdir_p!(output)
+        File.write!(Path.join(output, "title.mkv"), "test")
+        {:ok, "success output"}
+      end)
+
+      assert {:ok, job_id} =
+               RipManager.start_rip(scope, 0, "Test Disc", [0, 1], "/tmp/test_multi")
+
+      wait_for_job_status(job_id, :completed)
+
+      rips = Jack.Media.list_rips(scope)
+      assert length(rips) == 2
+      assert Enum.map(rips, & &1.title_index) |> Enum.sort() == [0, 1]
     end
 
     test "starts job with correct initial state", %{scope: scope} do
@@ -101,6 +120,31 @@ defmodule Jack.Makemkvcon.RipManagerTest do
         assert rip.status == :failed
         assert rip.error_message =~ "makemkvcon error"
       end)
+    end
+
+    test "persists media metadata when mkv output exists", %{scope: scope} do
+      output_dir =
+        Path.join(System.tmp_dir!(), "rip_manager_metadata_#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(output_dir)
+      File.write!(Path.join(output_dir, "movie.mkv"), "test")
+
+      stub(Jack.Makemkvcon.ExecutorMock, :rip, fn _drive, _titles, _output, _opts ->
+        {:ok, "success output"}
+      end)
+
+      {:ok, job_id} = RipManager.start_rip(scope, 0, "Test Disc", [0, 1], output_dir)
+
+      wait_for_job_status(job_id, :completed)
+
+      job = RipManager.get_job(job_id)
+      rip = Jack.Repo.get!(Jack.Media.Rip, job.rip_id)
+
+      assert rip.status == :completed
+      assert rip.runtime_seconds != nil
+      assert rip.finished_at != nil
+      assert rip.started_at != nil
+      assert rip.hdr in [true, false]
     end
   end
 

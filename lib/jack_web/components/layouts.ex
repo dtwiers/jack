@@ -85,24 +85,42 @@ defmodule JackWeb.Layouts do
 
   def ripper_app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
-        <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
-          <span class="text-sm font-semibold">Disc Ripper</span>
-        </.link>
-      </div>
-      <div class="flex-none">
-        <ul class="flex flex-column px-1 space-x-4 items-center">
-          <li>
-            <.link navigate={~p"/ripper"} class="btn btn-ghost btn-sm">
-              <.icon name="hero-circle-stack" class="size-4 mr-1" /> Drives
-            </.link>
-          </li>
-          <li>
+    <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8">
+      <div class="navbar min-h-20 gap-3 px-0">
+        <div class="flex-1">
+          <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-2">
+            <img src={~p"/images/logo.svg"} width="36" />
+            <div class="space-y-0.5">
+              <span class="block text-sm font-semibold uppercase tracking-[0.22em] text-base-content/45">
+                Jack
+              </span>
+              <span class="block text-base font-semibold tracking-tight text-base-content">
+                Disc Ripper
+              </span>
+            </div>
+          </.link>
+        </div>
+        <div class="flex-none">
+          <div class="flex items-center gap-2 sm:gap-3">
+            <nav class="flex items-center gap-1 rounded-full border border-base-300 bg-base-200/70 p-1">
+              <.link
+                navigate={~p"/ripper"}
+                class={nav_link_classes(current_path(assigns), "/ripper", false)}
+              >
+                <.icon name="hero-circle-stack" class="size-4" />
+                <span class="hidden sm:inline">Drives</span>
+              </.link>
+              <.link
+                navigate={~p"/rips"}
+                class={nav_link_classes(current_path(assigns), "/rips", true)}
+              >
+                <.icon name="hero-film" class="size-4" />
+                <span class="hidden sm:inline">Jobs</span>
+              </.link>
+            </nav>
             <.theme_toggle />
-          </li>
-        </ul>
+          </div>
+        </div>
       </div>
     </header>
 
@@ -210,5 +228,27 @@ defmodule JackWeb.Layouts do
       </button>
     </div>
     """
+  end
+
+  defp current_path(assigns) do
+    assigns[:current_path] || (assigns[:uri] && URI.parse(assigns.uri).path)
+  end
+
+  defp nav_link_classes(current_path, target_path, exact_match?) do
+    active? =
+      if exact_match? do
+        current_path == target_path
+      else
+        is_binary(current_path) and String.starts_with?(current_path, target_path)
+      end
+
+    base_classes =
+      "inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition duration-200"
+
+    if active? do
+      base_classes <> " bg-base-100 text-base-content shadow-sm"
+    else
+      base_classes <> " text-base-content/65 hover:bg-base-100/80 hover:text-base-content"
+    end
   end
 end

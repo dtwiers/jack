@@ -9,6 +9,7 @@ defmodule Jack.Makemkvcon.RipManager do
 
   alias Jack.Makemkvcon.Executor
   alias Jack.Media
+  alias Jack.Media.RipInspector
 
   @topic "rip_jobs"
 
@@ -23,6 +24,9 @@ defmodule Jack.Makemkvcon.RipManager do
       :disc_name,
       :titles,
       :title_sizes,
+      :title_names,
+      :title_filenames,
+      :rip_map,
       :output_path,
       :status,
       :current_title,
@@ -43,6 +47,9 @@ defmodule Jack.Makemkvcon.RipManager do
             disc_name: String.t(),
             titles: [non_neg_integer()],
             title_sizes: %{non_neg_integer() => non_neg_integer()},
+            title_names: %{non_neg_integer() => String.t()},
+            title_filenames: %{non_neg_integer() => String.t()},
+            rip_map: %{non_neg_integer() => non_neg_integer()},
             output_path: String.t(),
             status: :starting | :ripping | :completed | :failed | :cancelled,
             current_title: non_neg_integer() | nil,
@@ -113,18 +120,22 @@ defmodule Jack.Makemkvcon.RipManager do
         _from,
         state
       ) do
-    case create_rip_record(user_scope, disc_name, drive_index, title_indices, output_path) do
-      {:ok, rip} ->
+    case create_rip_records(user_scope, disc_name, drive_index, title_indices, output_path) do
+      {:ok, rips} ->
         job_id = generate_job_id()
+        rip_map = Map.new(rips, &{&1.title_index, &1.id})
 
         job = %Job{
           id: job_id,
-          rip_id: rip.id,
+          rip_id: hd(rips).id,
           user_id: user_scope.user.id,
           drive_index: drive_index,
           disc_name: disc_name,
           titles: title_indices,
           title_sizes: title_sizes,
+          title_names: %{},
+          title_filenames: %{},
+          rip_map: rip_map,
           output_path: output_path,
           status: :starting,
           current_title: nil,
@@ -135,7 +146,7 @@ defmodule Jack.Makemkvcon.RipManager do
           pid: nil
         }
 
-        task_pid = spawn_rip_task(job, rip)
+        task_pid = spawn_rip_task(job)
         job_with_pid = %{job | pid: task_pid}
         broadcast_job_update(job_with_pid)
 
@@ -249,6 +260,7 @@ defmodule Jack.Makemkvcon.RipManager do
           end
 
         safe_update_rip_status(job.rip_id, status, error)
+        maybe_update_rip_media_details(job, status)
 
         updated_job = %{job | status: status, error_message: error}
         broadcast_job_update(updated_job)
@@ -257,23 +269,31 @@ defmodule Jack.Makemkvcon.RipManager do
     end
   end
 
-  defp create_rip_record(user_scope, disc_name, drive_index, title_indices, output_path) do
-    attrs = %{
-      disc_name: disc_name,
-      output_path: output_path,
-      status: :pending,
-      drive_index: drive_index,
-      titles: %{selected: title_indices, count: length(title_indices)}
-    }
+  defp create_rip_records(user_scope, disc_name, drive_index, title_indices, output_path) do
+    attrs_list =
+      Enum.map(title_indices, fn title_index ->
+        %{
+          disc_name: disc_name,
+          title_name: "Title #{title_index + 1}",
+          output_path: title_output_path(output_path, title_index),
+          status: :pending,
+          drive_index: drive_index,
+          title_index: title_index,
+          titles: %{selected: [title_index], count: 1}
+        }
+      end)
 
-    Media.create_rip(user_scope, attrs)
+    case Media.create_rips_for_titles(user_scope, attrs_list) do
+      {:ok, rips} -> {:ok, rips}
+      {:error, changeset} -> {:error, changeset}
+    end
   end
 
   defp generate_job_id do
     :crypto.strong_rand_bytes(16) |> Base.encode16(case: :lower)
   end
 
-  defp spawn_rip_task(job, rip) do
+  defp spawn_rip_task(job) do
     parent = self()
 
     pid =
@@ -287,7 +307,7 @@ defmodule Jack.Makemkvcon.RipManager do
             {:rip_progress, job.id, %{status: :ripping, current_title: hd(job.titles)}}
           )
 
-          safe_update_rip_status(rip.id, :ripping)
+          safe_update_rip_status(job.rip_map[hd(job.titles)], :ripping)
 
           result = run_rip_with_progress(job, parent)
 
@@ -333,15 +353,90 @@ defmodule Jack.Makemkvcon.RipManager do
   end
 
   defp update_job_progress(job, progress_data) do
-    %{job | title_progress: progress_data[:title_progress] || job.title_progress}
+    current_title = progress_data[:current_title] || job.current_title
+    current_item_name = progress_data[:current_item_name]
+    output_filename = progress_data[:output_filename]
+
+    if current_title && job.rip_map[current_title] do
+      safe_update_rip_status(job.rip_map[current_title], :ripping)
+    end
+
+    job
+    |> Map.put(:title_progress, progress_data[:title_progress] || job.title_progress)
     |> Map.put(:total_progress, progress_data[:total_progress] || job.total_progress)
-    |> Map.put(:current_item_name, progress_data[:current_item_name] || job.current_item_name)
-    |> Map.put(:current_title, progress_data[:current_title] || job.current_title)
+    |> Map.put(:current_item_name, current_item_name || job.current_item_name)
+    |> Map.put(:current_title, current_title)
     |> Map.put(:status, progress_data[:status] || job.status)
+    |> maybe_store_title_name(current_title, current_item_name)
+    |> maybe_store_output_filename(current_title, output_filename)
+  end
+
+  defp maybe_store_title_name(job, nil, _), do: job
+  defp maybe_store_title_name(job, _, nil), do: job
+
+  defp maybe_store_title_name(job, current_title, current_item_name) do
+    %{job | title_names: Map.put(job.title_names, current_title, current_item_name)}
+  end
+
+  defp maybe_store_output_filename(job, nil, _), do: job
+  defp maybe_store_output_filename(job, _, nil), do: job
+
+  defp maybe_store_output_filename(job, current_title, output_filename) do
+    %{job | title_filenames: Map.put(job.title_filenames, current_title, output_filename)}
   end
 
   defp update_rip_status(rip_id, status, error_message) do
     Media.update_rip_status(rip_id, status, error_message)
+  end
+
+  defp maybe_update_rip_media_details(job, :completed) do
+    Enum.each(job.titles, fn title_index ->
+      rip_id = job.rip_map[title_index]
+      output_path = title_output_path(job.output_path, title_index)
+
+      safe_update_rip_status(rip_id, :completed)
+
+      case RipInspector.inspect_output(output_path) do
+        {:ok, attrs} ->
+          attrs =
+            attrs
+            |> maybe_add_title_name(job.title_names, title_index)
+            |> maybe_add_title_filename(job.title_filenames, title_index, output_path)
+
+          Media.update_rip_media_details(rip_id, attrs)
+
+        {:error, reason} ->
+          RipInspector.log_failure(job.id, output_path, reason)
+          :ok
+      end
+    end)
+  end
+
+  defp maybe_update_rip_media_details(job, status) when status in [:failed, :cancelled] do
+    Enum.each(job.titles, fn title_index ->
+      safe_update_rip_status(job.rip_map[title_index], status)
+    end)
+
+    :ok
+  end
+
+  defp maybe_update_rip_media_details(_job, _status), do: :ok
+
+  defp maybe_add_title_name(attrs, title_names, title_index) do
+    case Map.fetch(title_names, title_index) do
+      {:ok, title_name} -> Map.put(attrs, :title_name, title_name)
+      :error -> attrs
+    end
+  end
+
+  defp maybe_add_title_filename(attrs, title_filenames, title_index, output_path) do
+    case Map.fetch(title_filenames, title_index) do
+      {:ok, filename} when is_binary(filename) and filename != "" ->
+        Map.put(attrs, :file_path, Path.join(output_path, filename))
+
+      :error ->
+        attrs
+    end
   end
 
   defp broadcast_job_update(job) do
@@ -373,5 +468,9 @@ defmodule Jack.Makemkvcon.RipManager do
       {:error, reason, _} ->
         Logger.warning("Failed to delete output files at #{output_path}: #{inspect(reason)}")
     end
+  end
+
+  defp title_output_path(base_output_path, title_index) do
+    Path.join(base_output_path, "title_#{title_index + 1}")
   end
 end

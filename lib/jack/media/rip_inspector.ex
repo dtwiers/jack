@@ -1,0 +1,145 @@
+defmodule Jack.Media.RipInspector do
+  @moduledoc """
+  Inspects completed rip files and extracts display-oriented video metadata.
+  """
+
+  require Logger
+
+  @spec inspect_output(String.t()) :: {:ok, map()} | {:error, term()}
+  def inspect_output(output_path) when is_binary(output_path) do
+    with {:ok, file_path} <- find_playable_file(output_path),
+         {:ok, metadata} <- inspect_file(file_path) do
+      {:ok, Map.put(metadata, :file_path, file_path)}
+    end
+  end
+
+  @spec file_present?(String.t() | nil) :: boolean()
+  def file_present?(output_path) when is_binary(output_path) do
+    match?({:ok, _file_path}, find_playable_file(output_path))
+  end
+
+  def file_present?(_), do: false
+
+  @spec file_present?(String.t() | nil, String.t() | nil) :: boolean()
+  def file_present?(file_path, _output_path) when is_binary(file_path),
+    do: File.exists?(file_path)
+
+  def file_present?(_file_path, output_path), do: file_present?(output_path)
+
+  if Mix.env() == :test do
+    def inspect_file_test(file_path), do: inspect_file(file_path)
+    def decode_ffprobe_output_test(output), do: decode_ffprobe_output(output)
+    def bit_depth_from_pix_fmt_test(pix_fmt), do: bit_depth_from_pix_fmt(pix_fmt)
+    def hdr_test?(metadata), do: hdr?(metadata)
+  end
+
+  @spec find_playable_file(String.t()) :: {:ok, String.t()} | {:error, term()}
+  def find_playable_file(output_path) when is_binary(output_path) do
+    case Path.join(output_path, "*.mkv") |> Path.wildcard() |> Enum.sort() do
+      [file_path | _] -> {:ok, file_path}
+      [] -> {:error, :file_not_found}
+    end
+  end
+
+  defp inspect_file(file_path) do
+    case System.cmd("ffprobe", ffprobe_args(file_path), stderr_to_stdout: true) do
+      {output, 0} -> decode_ffprobe_output(output)
+      {output, exit_code} -> {:error, {:ffprobe_failed, exit_code, output}}
+    end
+  rescue
+    error in ErlangError -> {:error, {:ffprobe_unavailable, error.original}}
+  end
+
+  defp ffprobe_args(file_path) do
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=codec_name,bits_per_raw_sample,pix_fmt,color_transfer,color_space,color_primaries,width,height",
+      "-of",
+      "default=noprint_wrappers=1:nokey=0",
+      file_path
+    ]
+  end
+
+  defp decode_ffprobe_output(output) do
+    metadata =
+      output
+      |> String.split("\n", trim: true)
+      |> Enum.reduce(%{}, fn line, acc ->
+        case String.split(line, "=", parts: 2) do
+          [key, value] -> Map.put(acc, key, value)
+          _ -> acc
+        end
+      end)
+
+    {:ok,
+     %{
+       encoding: blank_to_nil(metadata["codec_name"]),
+       bit_depth: bit_depth_from_metadata(metadata),
+       hdr: hdr?(metadata),
+       resolution: resolution_from_metadata(metadata)
+     }}
+  end
+
+  defp bit_depth_from_metadata(metadata) do
+    metadata["bits_per_raw_sample"]
+    |> blank_to_nil()
+    |> case do
+      nil -> bit_depth_from_pix_fmt(metadata["pix_fmt"])
+      value -> String.to_integer(value)
+    end
+  rescue
+    ArgumentError -> bit_depth_from_pix_fmt(metadata["pix_fmt"])
+  end
+
+  defp bit_depth_from_pix_fmt(nil), do: nil
+
+  defp bit_depth_from_pix_fmt(pix_fmt) do
+    case Regex.run(~r/p(10|12|14|16)(?:le|be)?$/, pix_fmt) do
+      [_, value] -> String.to_integer(value)
+      _ -> if String.contains?(pix_fmt, "p9"), do: 9, else: 8
+    end
+  rescue
+    _ -> nil
+  end
+
+  defp hdr?(metadata) do
+    values = [
+      metadata["color_transfer"],
+      metadata["color_space"],
+      metadata["color_primaries"],
+      metadata["pix_fmt"]
+    ]
+
+    Enum.any?(values, fn value ->
+      value = String.downcase(to_string(value || ""))
+
+      String.contains?(value, "smpte2084") or
+        String.contains?(value, "arib-std-b67") or
+        String.contains?(value, "bt2020")
+    end)
+  end
+
+  defp resolution_from_metadata(%{"width" => width, "height" => height}) do
+    "#{width}x#{height}"
+  end
+
+  defp resolution_from_metadata(_metadata), do: nil
+
+  defp blank_to_nil(nil), do: nil
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
+
+  def log_failure(job_id, output_path, reason) do
+    if Mix.env() != :test do
+      Logger.warning(
+        "Unable to inspect rip output for job #{job_id} at #{output_path}: #{inspect(reason)}"
+      )
+    end
+
+    :ok
+  end
+end

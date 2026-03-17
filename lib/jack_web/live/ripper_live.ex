@@ -165,6 +165,12 @@ defmodule JackWeb.RipperLive do
   end
 
   defp push_status_bar(scanning, loading_drive, jobs, scanning_progress, loading_progress) do
+    active_jobs =
+      (jobs || [])
+      |> Enum.filter(&(&1.status == :ripping))
+      |> Enum.sort_by(&Map.get(&1, :title_progress, 0), :Desc)
+      |> Enum.take(1)
+
     update = %{
       id: "status-bar",
       scanning: scanning,
@@ -173,7 +179,7 @@ defmodule JackWeb.RipperLive do
       loading_progress: loading_progress
     }
 
-    update = if jobs, do: Map.put(update, :jobs, jobs), else: update
+    update = Map.put(update, :jobs, active_jobs)
     send_update(JackWeb.Components.StatusBar, update)
   end
 
@@ -214,12 +220,12 @@ defmodule JackWeb.RipperLive do
                     Cancel
                   </button>
                 <% else %>
-                  <span class={"badge #{disc_badge_color(drive.disc_type)}"}>
+                  <.badge variant={disc_badge_variant(drive.disc_type)} size={:xs} inverse>
                     {disc_type_label(drive.disc_type)}
-                  </span>
-                  <span class={"badge badge-ghost #{status_text_color(drive.status)}"}>
+                  </.badge>
+                  <.badge variant={drive_status_badge_variant(drive.status)} size={:xs}>
                     {status_label(drive.status)}
-                  </span>
+                  </.badge>
                 <% end %>
               </div>
             </div>
@@ -238,16 +244,16 @@ defmodule JackWeb.RipperLive do
     """
   end
 
-  defp disc_badge_color(:blu_ray), do: "badge-primary"
-  defp disc_badge_color(:dvd), do: "badge-secondary"
-  defp disc_badge_color(:cd), do: "badge-accent"
-  defp disc_badge_color(_), do: "badge-ghost"
+  defp disc_badge_variant(:blu_ray), do: :primary
+  defp disc_badge_variant(:dvd), do: :secondary
+  defp disc_badge_variant(:cd), do: :neutral
+  defp disc_badge_variant(_), do: :ghost
 
-  defp status_text_color(:closed), do: "text-success"
-  defp status_text_color(:open), do: "text-warning"
-  defp status_text_color(:empty), do: "text-base-content/50"
-  defp status_text_color(:loading), do: "text-info"
-  defp status_text_color(_), do: "text-base-content/50"
+  defp drive_status_badge_variant(:closed), do: :success
+  defp drive_status_badge_variant(:open), do: :warning
+  defp drive_status_badge_variant(:empty), do: :ghost
+  defp drive_status_badge_variant(:loading), do: :info
+  defp drive_status_badge_variant(_), do: :ghost
 
   defp status_label(:closed), do: "Ready"
   defp status_label(:open), do: "Open"

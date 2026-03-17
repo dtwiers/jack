@@ -199,7 +199,7 @@ defmodule JackWeb.DiscDetailLiveTest do
 
       result = lv |> element("button[phx-click='start_rip']") |> render_click()
 
-      assert {:error, {:live_redirect, %{to: "/ripper"}}} = result
+      assert {:error, {:live_redirect, %{to: "/rips"}}} = result
 
       Process.sleep(100)
     end

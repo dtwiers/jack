@@ -67,17 +67,25 @@ defmodule JackWeb.Components.StatusBar do
           </div>
 
           <%= for job <- @jobs do %>
-            <div class="flex items-center gap-4 py-1">
+            <div class="flex items-start gap-4 py-1">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2">
-                  <span class={"badge badge-sm #{status_badge_color(job.status)}"}>
+                  <.badge variant={status_badge_variant(job.status)} size={:xs} inverse>
                     {status_label(job.status)}
-                  </span>
+                  </.badge>
                   <span class="font-medium truncate">{job.disc_name}</span>
                 </div>
-                <div :if={job.current_title} class="text-sm text-base-content/60">
-                  Title {Enum.find_index(job.titles, &(&1 == job.current_title))
-                  |> then(&((&1 || 0) + 1))} of {length(job.titles)}
+                <div :if={Map.get(job, :current_title, nil)} class="text-sm text-base-content/60">
+                  <% titles = Map.get(job, :titles, %{}) %>
+                  <%= cond do %>
+                    <% is_map(titles) and Map.has_key?(titles, "count") -> %>
+                      Title {Map.get(job, :current_title, 0) + 1} of {titles["count"]}
+                    <% is_list(titles) -> %>
+                      Title {Enum.find_index(titles, &(&1 == Map.get(job, :current_title)))
+                      |> then(&((&1 || 0) + 1))} of {length(titles)}
+                    <% true -> %>
+                      {}
+                  <% end %>
                 </div>
                 <div
                   :if={job.error_message}
@@ -86,36 +94,40 @@ defmodule JackWeb.Components.StatusBar do
                 >
                   Rip failed - check server logs for details
                 </div>
-              </div>
-
-              <div class="w-40 space-y-1">
                 <div
-                  :if={job.current_item_name && job.status == :ripping}
-                  class="text-xs text-base-content/70"
+                  :if={job.status == :ripping && Map.has_key?(job, :title_progress)}
+                  class="mt-1 space-y-1"
                 >
-                  {job.current_item_name}
-                </div>
-                <div :if={job.status == :ripping} class="flex items-center gap-1">
-                  <span class="text-xs text-base-content/50 w-8">Item</span>
-                  <progress
-                    class="progress progress-secondary flex-1 h-2"
-                    value={job.title_progress}
-                    max="100"
-                  />
-                  <span class="text-xs text-base-content/60 w-8">
-                    {Float.round(job.title_progress, 1)}%
-                  </span>
-                </div>
-                <div :if={job.status == :ripping} class="flex items-center gap-1">
-                  <span class="text-xs text-base-content/50 w-8">Total</span>
-                  <progress
-                    class="progress progress-primary flex-1 h-2"
-                    value={job.total_progress}
-                    max="100"
-                  />
-                  <span class="text-xs text-base-content/60 w-8">
-                    {Float.round(job.total_progress, 1)}%
-                  </span>
+                  <div
+                    :if={Map.get(job, :current_item_name, nil)}
+                    class="text-xs text-base-content/70 truncate"
+                  >
+                    {Map.get(job, :current_item_name, nil)}
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span class="text-xs text-base-content/50 w-8">Item</span>
+                    <progress
+                      class="progress progress-secondary flex-1 h-3"
+                      value={Map.get(job, :title_progress, 0)}
+                      max="100"
+                    />
+                    <span class="text-xs text-base-content/60 w-8">
+                      {progress = Map.get(job, :title_progress, 0)}
+                      {if is_number(progress), do: "#{Float.round(progress * 1.0, 1)}%", else: "0%"}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span class="text-xs text-base-content/50 w-8">Total</span>
+                    <progress
+                      class="progress progress-primary flex-1 h-3"
+                      value={Map.get(job, :total_progress, 0)}
+                      max="100"
+                    />
+                    <span class="text-xs text-base-content/60 w-8">
+                      {progress = Map.get(job, :total_progress, 0)}
+                      {if is_number(progress), do: "#{Float.round(progress * 1.0, 1)}%", else: "0%"}
+                    </span>
+                  </div>
                 </div>
                 <div :if={job.status == :completed} class="text-sm text-success">
                   <.icon name="hero-check" class="size-4 inline" /> Completed
@@ -123,7 +135,7 @@ defmodule JackWeb.Components.StatusBar do
               </div>
 
               <button
-                :if={job.status in [:starting, :ripping]}
+                :if={job.status in [:starting, :ripping] && Map.has_key?(job, :rip_map)}
                 type="button"
                 class="btn btn-error btn-sm"
                 phx-click="show_cancel_modal"
@@ -173,12 +185,12 @@ defmodule JackWeb.Components.StatusBar do
 
   defp status_title(_jobs, _scanning, _loading_drive), do: "Idle"
 
-  defp status_badge_color(:ripping), do: "badge-info"
-  defp status_badge_color(:starting), do: "badge-warning"
-  defp status_badge_color(:completed), do: "badge-success"
-  defp status_badge_color(:failed), do: "badge-error"
-  defp status_badge_color(:cancelled), do: "badge-warning"
-  defp status_badge_color(_), do: "badge-ghost"
+  defp status_badge_variant(:ripping), do: :info
+  defp status_badge_variant(:starting), do: :warning
+  defp status_badge_variant(:completed), do: :success
+  defp status_badge_variant(:failed), do: :error
+  defp status_badge_variant(:cancelled), do: :ghost
+  defp status_badge_variant(_), do: :ghost
 
   defp status_label(:ripping), do: "Ripping"
   defp status_label(:starting), do: "Starting"
@@ -250,14 +262,14 @@ defmodule JackWeb.Components.StatusBar do
 
   defp operation_progress(assigns) do
     ~H"""
-    <div class="mt-1 w-52 space-y-1">
+    <div class="mt-1 w-64 space-y-1">
       <div :if={@progress.current_item_name} class="text-xs text-base-content/70 truncate">
         {@progress.current_item_name}
       </div>
       <div class="flex items-center gap-1">
         <span class="text-xs text-base-content/50 w-8">Item</span>
         <progress
-          class="progress progress-secondary flex-1 h-2"
+          class="progress progress-secondary flex-1 h-3"
           value={@progress.title_progress}
           max="100"
         />
@@ -268,7 +280,7 @@ defmodule JackWeb.Components.StatusBar do
       <div class="flex items-center gap-1">
         <span class="text-xs text-base-content/50 w-8">Total</span>
         <progress
-          class="progress progress-primary flex-1 h-2"
+          class="progress progress-primary flex-1 h-3"
           value={@progress.total_progress}
           max="100"
         />

@@ -167,7 +167,7 @@ defmodule Jack.Makemkvcon.Runner do
   def build_args(type, opts \\ [])
 
   def build_args(:info, drive_number) when is_integer(drive_number) do
-    ["-r", "--noscan", "--message=-stdout", "--progress=-stdout", "info", "disc:#{drive_number}"]
+    ["-r", "--message=-stdout", "--progress=-stdout", "info", "disc:#{drive_number}"]
   end
 
   def build_args(:scan, _opts) do

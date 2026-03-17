@@ -90,6 +90,18 @@ defmodule Jack.Makemkvcon.Executor.Default do
     current_item_name = state.progress && state.progress.current && state.progress.current.name
     total_percent = calculate_weighted_total(title_list, title, title_percent, title_sizes)
 
+    output_filename =
+      case state.disc && state.disc.titles do
+        titles when is_map(titles) ->
+          case Map.get(titles, title) do
+            nil -> nil
+            title_struct -> title_struct.output_filename
+          end
+
+        _ ->
+          nil
+      end
+
     send(
       parent,
       {:rip_progress, job_id,
@@ -98,7 +110,8 @@ defmodule Jack.Makemkvcon.Executor.Default do
          current_title: title,
          title_progress: title_percent,
          total_progress: total_percent,
-         current_item_name: current_item_name
+         current_item_name: current_item_name,
+         output_filename: output_filename
        }}
     )
   end

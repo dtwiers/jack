@@ -63,9 +63,12 @@ defmodule JackWeb.Router do
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
       live "/ripper", RipperLive, :index
+      live "/rips", RipJobsLive, :index
+      live "/rips/:id", RipDetailLive, :show
       live "/ripper/:drive_index", DiscDetailLive, :show
     end
 
+    get "/rips/:id/video", RipVideoController, :show
     post "/users/update-password", UserSessionController, :update_password
   end
 

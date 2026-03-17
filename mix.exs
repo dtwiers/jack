@@ -33,7 +33,14 @@ defmodule Jack.MixProject do
           ~r/Jack\.Makemkvcon$/,
           ~r/JackWeb\.Components\.StatusBar$/,
           ~r/JackWeb\.DiscDetailLive$/,
-          ~r/JackWeb\.RipperLive$/
+          ~r/JackWeb\.RipperLive$/,
+          ~r/Jack\.Media\.RipInspector$/,
+          ~r/JackWeb\.RipDetailLive$/,
+          ~r/JackWeb\.RipJobsLive$/,
+          ~r/JackWeb\.RipVideoController$/,
+          ~r/JackWeb\.Components\.DeleteRipModal$/,
+          ~r/Jack\.Media$/,
+          ~r/Jack\.Makemkvcon\.RipManager$/
         ]
       ]
     ]

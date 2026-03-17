@@ -11,9 +11,12 @@ defmodule Jack.MediaFixtures do
     attrs =
       Enum.into(attrs, %{
         disc_name: "some disc_name",
+        title_name: "Main Feature",
         drive_index: 42,
         output_path: "some output_path",
+        title_index: 0,
         status: :pending,
+        hdr: false,
         titles: %{}
       })
 

@@ -23,7 +23,6 @@ defmodule Jack.Makemkvcon.RunnerTest do
     test ":info builds args for specific drive" do
       args = Runner.build_args(:info, 0)
       assert "-r" in args
-      assert "--noscan" in args
       assert "--message=-stdout" in args
       assert "--progress=-stdout" in args
       assert "info" in args

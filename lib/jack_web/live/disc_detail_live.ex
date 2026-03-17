@@ -196,8 +196,8 @@ defmodule JackWeb.DiscDetailLive do
         {:ok, _job_id} ->
           {:noreply,
            socket
-           |> put_flash(:info, "Rip started! Output: #{output_path}")
-           |> push_navigate(to: ~p"/ripper")}
+           |> put_flash(:info, "Rip started! #{length(titles_list)} title(s) queued.")
+           |> push_navigate(to: ~p"/rips")}
 
         {:error, changeset} ->
           {:noreply,
@@ -317,7 +317,7 @@ defmodule JackWeb.DiscDetailLive do
                 phx-value-index={index}
               >
                 <div class="flex items-center gap-2 flex-wrap">
-                  <span class="badge badge-ghost">#{index}</span>
+                  <.badge variant={:ghost} size={:sm}>#{index}</.badge>
                   <span class="font-medium truncate">{title.name || "Untitled"}</span>
                 </div>
                 <div class="text-sm text-base-content/60 mt-1 flex gap-4 flex-wrap">
