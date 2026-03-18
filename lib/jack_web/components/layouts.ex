@@ -37,26 +37,20 @@ defmodule JackWeb.Layouts do
     ~H"""
     <header class="navbar px-4 sm:px-6 lg:px-8">
       <div class="flex-1">
-        <a href="/" class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
-          <span class="text-sm font-semibold">v{Application.spec(:phoenix, :vsn)}</span>
-        </a>
+        <.link navigate={~p"/"} class="flex-1 flex w-fit items-center gap-2">
+          <img src={~p"/images/jack-logo.png"} width="36" height="36" class="rounded-full" />
+          <span class="text-lg font-semibold">Jack</span>
+        </.link>
       </div>
       <div class="flex-none">
         <ul class="flex flex-column px-1 space-x-4 items-center">
           <li>
-            <a href="https://phoenixframework.org/" class="btn btn-ghost">Website</a>
-          </li>
-          <li>
-            <a href="https://github.com/phoenixframework/phoenix" class="btn btn-ghost">GitHub</a>
-          </li>
-          <li>
             <.theme_toggle />
           </li>
           <li>
-            <a href="https://hexdocs.pm/phoenix/overview.html" class="btn btn-primary">
-              Get Started <span aria-hidden="true">&rarr;</span>
-            </a>
+            <.button navigate={~p"/"} variant="primary">
+              Get Started
+            </.button>
           </li>
         </ul>
       </div>
@@ -88,44 +82,94 @@ defmodule JackWeb.Layouts do
     <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8">
       <div class="navbar min-h-20 gap-3 px-0">
         <div class="flex-1">
-          <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-2">
-            <img src={~p"/images/logo.svg"} width="36" />
+          <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-3">
+            <img src={~p"/images/jack-logo.png"} width="40" height="40" class="rounded-full" />
             <div class="space-y-0.5">
-              <span class="block text-sm font-semibold uppercase tracking-[0.22em] text-base-content/45">
+              <span class="block text-lg font-semibold tracking-tight text-base-content">
                 Jack
               </span>
-              <span class="block text-base font-semibold tracking-tight text-base-content">
+              <span class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45">
                 Disc Ripper
               </span>
             </div>
           </.link>
         </div>
         <div class="flex-none">
-          <div class="flex items-center gap-2 sm:gap-3">
-            <nav class="flex items-center gap-1 rounded-full border border-base-300 bg-base-200/70 p-1">
-              <.link
-                navigate={~p"/ripper"}
-                class={nav_link_classes(current_path(assigns), "/ripper", false)}
-              >
-                <.icon name="hero-circle-stack" class="size-4" />
-                <span class="hidden sm:inline">Drives</span>
-              </.link>
-              <.link
-                navigate={~p"/rips"}
-                class={nav_link_classes(current_path(assigns), "/rips", true)}
-              >
-                <.icon name="hero-film" class="size-4" />
-                <span class="hidden sm:inline">Jobs</span>
-              </.link>
-            </nav>
+          <div class="flex items-center gap-3 sm:gap-4">
+            <%= if @current_scope do %>
+              <nav class="flex items-center gap-1">
+                <% current_path_val = current_path(assigns) %>
+                <.link
+                  navigate={~p"/ripper"}
+                  class={[
+                    "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                    if(current_path_val == "/ripper",
+                      do: "bg-primary/10 text-primary border border-primary/20",
+                      else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
+                    )
+                  ]}
+                >
+                  <.icon name="hero-circle-stack" class="size-4 sm:mr-2" />
+                  <span class="hidden sm:inline">Drives</span>
+                </.link>
+                <.link
+                  navigate={~p"/rips"}
+                  class={[
+                    "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                    if(current_path_val && String.starts_with?(current_path_val, "/rips"),
+                      do: "bg-primary/10 text-primary border border-primary/20",
+                      else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
+                    )
+                  ]}
+                >
+                  <.icon name="hero-film" class="size-4 sm:mr-2" />
+                  <span class="hidden sm:inline">Jobs</span>
+                </.link>
+              </nav>
+            <% end %>
+
             <.theme_toggle />
+
+            <div class="flex items-center gap-2">
+              <%= if @current_scope do %>
+                <div class="hidden sm:block text-sm text-base-content/70 px-2">
+                  {@current_scope.user.email}
+                </div>
+                <.link
+                  href={~p"/users/settings"}
+                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                >
+                  Settings
+                </.link>
+                <.link
+                  href={~p"/users/log-out"}
+                  method="delete"
+                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                >
+                  Log out
+                </.link>
+              <% else %>
+                <.link
+                  href={~p"/users/register"}
+                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                >
+                  Register
+                </.link>
+                <.link
+                  href={~p"/users/log-in"}
+                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                >
+                  Log in
+                </.link>
+              <% end %>
+            </div>
           </div>
         </div>
       </div>
     </header>
 
-    <main class="px-4 sm:px-6 lg:px-8 pb-24">
-      <div class="mx-auto max-w-4xl space-y-4">
+    <main class="px-4 sm:px-6 lg:px-8 py-8 pb-32">
+      <div class="mx-auto max-w-4xl">
         {render_slot(@inner_block)}
       </div>
     </main>
@@ -232,23 +276,5 @@ defmodule JackWeb.Layouts do
 
   defp current_path(assigns) do
     assigns[:current_path] || (assigns[:uri] && URI.parse(assigns.uri).path)
-  end
-
-  defp nav_link_classes(current_path, target_path, exact_match?) do
-    active? =
-      if exact_match? do
-        current_path == target_path
-      else
-        is_binary(current_path) and String.starts_with?(current_path, target_path)
-      end
-
-    base_classes =
-      "inline-flex items-center gap-2 rounded-full px-3 py-2 text-sm font-medium transition duration-200"
-
-    if active? do
-      base_classes <> " bg-base-100 text-base-content shadow-sm"
-    else
-      base_classes <> " text-base-content/65 hover:bg-base-100/80 hover:text-base-content"
-    end
   end
 end

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="Jack" suffix=" · Phoenix Framework">
+    <.live_title suffix=" · Jack">
       {assigns[:page_title]}
     </.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
@@ -31,29 +31,15 @@
     </script>
   </head>
   <body>
-    <ul class="menu menu-horizontal w-full relative z-10 flex items-center gap-4 px-4 sm:px-6 lg:px-8 justify-end">
-      <%= if @current_scope do %>
-        <li>
-          <.link navigate={~p"/ripper"}>Ripper</.link>
-        </li>
-        <li>
+    <div :if={@current_scope} class="w-full relative z-10">
+      <div class="flex items-center justify-end px-4 sm:px-6 lg:px-8 py-2">
+        <span class="text-sm text-base-content/70 mr-2">
           {@current_scope.user.email}
-        </li>
-        <li>
-          <.link href={~p"/users/settings"}>Settings</.link>
-        </li>
-        <li>
-          <.link href={~p"/users/log-out"} method="delete">Log out</.link>
-        </li>
-      <% else %>
-        <li>
-          <.link href={~p"/users/register"}>Register</.link>
-        </li>
-        <li>
-          <.link href={~p"/users/log-in"}>Log in</.link>
-        </li>
-      <% end %>
-    </ul>
+        </span>
+        <.link href={~p"/users/settings"} class="text-sm mr-2">Settings</.link>
+        <.link href={~p"/users/log-out"} method="delete" class="text-sm">Log out</.link>
+      </div>
+    </div>
     {@inner_content}
   </body>
 </html>
