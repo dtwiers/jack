@@ -79,118 +79,120 @@ defmodule JackWeb.Layouts do
 
   def ripper_app(assigns) do
     ~H"""
-    <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8">
-      <div class="navbar min-h-20 gap-3 px-0">
-        <div class="flex-1">
-          <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-3">
-            <img src={~p"/images/jack-logo.png"} width="40" height="40" class="rounded-full" />
-            <div class="space-y-0.5">
-              <span class="block text-lg font-semibold tracking-tight text-base-content">
-                Jack
-              </span>
-              <span class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45">
-                Disc Ripper
-              </span>
-            </div>
-          </.link>
-        </div>
-        <div class="flex-none">
-          <div class="flex items-center gap-3 sm:gap-4">
-            <%= if @current_scope do %>
-              <nav class="flex items-center gap-1">
-                <% current_path_val = current_path(assigns) %>
-                <.link
-                  navigate={~p"/ripper"}
-                  class={[
-                    "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
-                    if(current_path_val == "/ripper",
-                      do: "bg-primary/10 text-primary border border-primary/20",
-                      else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
-                    )
-                  ]}
-                >
-                  <.icon name="hero-circle-stack" class="size-4 sm:mr-2" />
-                  <span class="hidden sm:inline">Drives</span>
-                </.link>
-                <.link
-                  navigate={~p"/rips"}
-                  class={[
-                    "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
-                    if(current_path_val && String.starts_with?(current_path_val, "/rips"),
-                      do: "bg-primary/10 text-primary border border-primary/20",
-                      else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
-                    )
-                  ]}
-                >
-                  <.icon name="hero-film" class="size-4 sm:mr-2" />
-                  <span class="hidden sm:inline">Jobs</span>
-                </.link>
-              </nav>
-            <% end %>
-
-            <.theme_toggle />
-
-            <div class="flex items-center gap-2">
+    <div class="flex flex-col h-dvh overflow-hidden">
+      <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8 flex-none">
+        <div class="navbar min-h-20 gap-3 px-0">
+          <div class="flex-1">
+            <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-3">
+              <img src={~p"/images/jack-logo.png"} width="64" height="64" class="rounded-full" />
+              <div class="space-y-0.5">
+                <span class="block text-lg font-semibold tracking-tight text-base-content">
+                  Jack
+                </span>
+                <span class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45">
+                  Disc Ripper
+                </span>
+              </div>
+            </.link>
+          </div>
+          <div class="flex-none">
+            <div class="flex items-center gap-3 sm:gap-4">
               <%= if @current_scope do %>
-                <div class="hidden sm:block text-sm text-base-content/70 px-2">
-                  {@current_scope.user.email}
-                </div>
-                <.link
-                  href={~p"/users/settings"}
-                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
-                >
-                  Settings
-                </.link>
-                <.link
-                  href={~p"/users/log-out"}
-                  method="delete"
-                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
-                >
-                  Log out
-                </.link>
-              <% else %>
-                <.link
-                  href={~p"/users/register"}
-                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
-                >
-                  Register
-                </.link>
-                <.link
-                  href={~p"/users/log-in"}
-                  class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
-                >
-                  Log in
-                </.link>
+                <nav class="flex items-center gap-1">
+                  <% current_path_val = current_path(assigns) %>
+                  <.link
+                    navigate={~p"/ripper"}
+                    class={[
+                      "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                      if(current_path_val == "/ripper",
+                        do: "bg-primary/10 text-primary border border-primary/20",
+                        else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
+                      )
+                    ]}
+                  >
+                    <.icon name="hero-circle-stack" class="size-4 sm:mr-2" />
+                    <span class="hidden sm:inline">Drives</span>
+                  </.link>
+                  <.link
+                    navigate={~p"/rips"}
+                    class={[
+                      "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                      if(current_path_val && String.starts_with?(current_path_val, "/rips"),
+                        do: "bg-primary/10 text-primary border border-primary/20",
+                        else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
+                      )
+                    ]}
+                  >
+                    <.icon name="hero-film" class="size-4 sm:mr-2" />
+                    <span class="hidden sm:inline">Jobs</span>
+                  </.link>
+                </nav>
               <% end %>
+
+              <.theme_toggle />
+
+              <div class="flex items-center gap-2">
+                <%= if @current_scope do %>
+                  <div class="hidden sm:block text-sm text-base-content/70 px-2">
+                    {@current_scope.user.email}
+                  </div>
+                  <.link
+                    href={~p"/users/settings"}
+                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                  >
+                    Settings
+                  </.link>
+                  <.link
+                    href={~p"/users/log-out"}
+                    method="delete"
+                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                  >
+                    Log out
+                  </.link>
+                <% else %>
+                  <.link
+                    href={~p"/users/register"}
+                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                  >
+                    Register
+                  </.link>
+                  <.link
+                    href={~p"/users/log-in"}
+                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                  >
+                    Log in
+                  </.link>
+                <% end %>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-    <main class="px-4 sm:px-6 lg:px-8 py-8 pb-32">
-      <div class="mx-auto max-w-4xl">
-        {render_slot(@inner_block)}
-      </div>
-    </main>
+      <main class="px-4 sm:px-6 lg:px-8 py-8 flex-1 overflow-y-auto">
+        <div class="mx-auto max-w-4xl">
+          {render_slot(@inner_block)}
+        </div>
+      </main>
 
-    <.live_component module={JackWeb.Components.StatusBar} id="status-bar" />
+      <.live_component module={JackWeb.Components.StatusBar} id="status-bar" />
 
-    <.live_component
-      module={JackWeb.Components.CancelJobModal}
-      id="cancel-job-modal"
-      job_id={
-        if assigns[:show_cancel_modal], do: Map.get(assigns[:show_cancel_modal], :job_id), else: nil
-      }
-      disc_name={
-        if assigns[:show_cancel_modal],
-          do: Map.get(assigns[:show_cancel_modal], :disc_name),
-          else: nil
-      }
-      show={assigns[:show_cancel_modal] != nil}
-    />
+      <.live_component
+        module={JackWeb.Components.CancelJobModal}
+        id="cancel-job-modal"
+        job_id={
+          if assigns[:show_cancel_modal], do: Map.get(assigns[:show_cancel_modal], :job_id), else: nil
+        }
+        disc_name={
+          if assigns[:show_cancel_modal],
+            do: Map.get(assigns[:show_cancel_modal], :disc_name),
+            else: nil
+        }
+        show={assigns[:show_cancel_modal] != nil}
+      />
 
-    <.flash_group flash={@flash} />
+      <.flash_group flash={@flash} />
+    </div>
     """
   end
 

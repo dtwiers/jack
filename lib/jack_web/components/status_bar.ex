@@ -13,7 +13,7 @@ defmodule JackWeb.Components.StatusBar do
     ~H"""
     <div
       id="status-bar"
-      class="fixed bottom-0 left-0 right-0 bg-base-200 border-t border-base-300 z-50"
+      class="bottom-0 left-0 right-0 bg-base-200 border-t border-base-300 z-50"
     >
       <div class="max-w-7xl mx-auto px-4 py-2">
         <div class="flex items-center justify-between mb-1">
