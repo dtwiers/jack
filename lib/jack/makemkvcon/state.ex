@@ -15,7 +15,7 @@ defmodule Jack.Makemkvcon.State do
       :disc_type,
       :device_name,
       :drive_name,
-      :disc_name
+      :disc
     ]
 
     @type status :: :empty | :open | :closed | :loading | :not_attached
@@ -27,7 +27,7 @@ defmodule Jack.Makemkvcon.State do
             disc_type: disc_type(),
             device_name: String.t() | nil,
             drive_name: String.t() | nil,
-            disc_name: String.t() | nil
+            disc: Disc.t() | nil
           }
   end
 
@@ -156,10 +156,20 @@ defmodule Jack.Makemkvcon.State do
           }
   end
 
+  defmodule ScanProgress do
+    @moduledoc "Global scan progress state."
+
+    defstruct [
+      :messages,
+      :progress,
+      :errors
+    ]
+  end
+
   defstruct [
     :operation,
     :drives,
-    :disc,
+    :scan_progress,
     :messages,
     :progress,
     :current_title_index,
@@ -171,7 +181,6 @@ defmodule Jack.Makemkvcon.State do
   @type t :: %__MODULE__{
           operation: Operation.t(),
           drives: %{non_neg_integer() => Drive.t()},
-          disc: Disc.t() | nil,
           messages: [map()],
           progress: Progress.t() | nil,
           current_title_index: non_neg_integer() | nil,
@@ -184,7 +193,6 @@ defmodule Jack.Makemkvcon.State do
     %__MODULE__{
       operation: %Operation{phase: :idle},
       drives: %{},
-      disc: nil,
       messages: [],
       progress: %Progress{},
       current_title_index: nil,
@@ -299,8 +307,8 @@ defmodule Jack.Makemkvcon.State do
   defp parse_int(_), do: nil
 
   defp apply_stream_info(state, %{
-         stream0: title_idx,
-         stream1: stream_idx,
+         title_index: title_idx,
+         stream_index: stream_idx,
          id: id,
          code: code,
          value: value

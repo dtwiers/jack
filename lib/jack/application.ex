@@ -15,7 +15,8 @@ defmodule Jack.Application do
         {Phoenix.PubSub, name: Jack.PubSub},
         Jack.Makemkvcon.DriveManager,
         Jack.Makemkvcon.RipManager,
-        JackWeb.Endpoint
+        JackWeb.Endpoint,
+        {Registry, keys: :unique, name: Jack.Ripper.DriveRegistry}
       ]
       |> List.flatten()
 

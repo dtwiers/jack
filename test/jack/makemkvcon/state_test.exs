@@ -166,8 +166,8 @@ defmodule Jack.Makemkvcon.StateTest do
 
       state =
         State.apply_message(state, %StreamInformation{
-          stream0: 0,
-          stream1: 0,
+          title_index: 0,
+          stream_index: 0,
           id: 1,
           code: 6201,
           value: "Video"
@@ -175,8 +175,8 @@ defmodule Jack.Makemkvcon.StateTest do
 
       state =
         State.apply_message(state, %StreamInformation{
-          stream0: 0,
-          stream1: 0,
+          title_index: 0,
+          stream_index: 0,
           id: 5,
           code: 0,
           value: "V_MPEG4/ISO/AVC"
@@ -184,8 +184,8 @@ defmodule Jack.Makemkvcon.StateTest do
 
       state =
         State.apply_message(state, %StreamInformation{
-          stream0: 0,
-          stream1: 1,
+          title_index: 0,
+          stream_index: 1,
           id: 1,
           code: 6202,
           value: "Audio"
@@ -193,8 +193,8 @@ defmodule Jack.Makemkvcon.StateTest do
 
       state =
         State.apply_message(state, %StreamInformation{
-          stream0: 0,
-          stream1: 2,
+          title_index: 0,
+          stream_index: 2,
           id: 1,
           code: 6203,
           value: "Subtitles"

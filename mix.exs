@@ -103,7 +103,9 @@ defmodule Jack.MixProject do
       {:igniter, "~> 0.6", only: [:dev]},
       {:oidcc, "~> 3.7"},
       {:oidcc_plug, "~> 0.3"},
-      {:mox, "~> 1.0", only: :test}
+      {:mox, "~> 1.0", only: :test},
+      {:typed_struct, "~> 0.3.0"},
+      {:dialyxir, "~> 1.4"}
     ]
   end
 

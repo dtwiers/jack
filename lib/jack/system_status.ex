@@ -7,4 +7,9 @@ defmodule Jack.SystemStatus do
 
   use GenServer
   require Logger
+
+
+  defstruct [
+    drives: []
+  ]
 end

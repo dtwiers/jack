@@ -117,10 +117,10 @@ defmodule Jack.Makemkvcon.Parser do
     }
   end
 
-  defp parse_sinfo(["SINFO:" <> stream0, stream1, id, code, value]) do
+  defp parse_sinfo(["SINFO:" <> title_index, stream_index, id, code, value]) do
     %StreamInformation{
-      stream0: String.to_integer(stream0),
-      stream1: String.to_integer(stream1),
+      title_index: String.to_integer(title_index),
+      stream_index: String.to_integer(stream_index),
       id: String.to_integer(id),
       code: String.to_integer(code),
       value: value

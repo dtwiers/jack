@@ -90,8 +90,8 @@ defmodule Jack.Makemkvcon.OutputTest do
       line = "SINFO:0,0,1,6201,\"Video\""
 
       assert %StreamInformation{
-               stream0: 0,
-               stream1: 0,
+               title_index: 0,
+               stream_index: 0,
                id: 1,
                code: 6201,
                value: "Video"
