@@ -15,10 +15,6 @@ defmodule Jack.MixProject do
       test_coverage: [
         summary: [threshold: 90],
         ignore_modules: [
-          ~r/Jack\.Makemkvcon\.Executor\.Default$/,
-          ~r/Jack\.Makemkvcon\.Runner$/,
-          ~r/Jack\.Makemkvcon\.Ports\.DriveServer$/,
-          ~r/^MakemkvconParser$/,
           ~r/JackWeb\.PageHTML$/,
           ~r/Jack\.Application$/,
           ~r/Jack\.Repo$/,
@@ -27,19 +23,10 @@ defmodule Jack.MixProject do
           ~r/JackWeb\.CoreComponents$/,
           ~r/Jack\.AuthController$/,
           ~r/JackWeb\.ErrorHTML$/,
-          ~r/Jack\.Makemkvcon\.Job$/,
           ~r/JackWeb\.Router$/,
-          ~r/Jack\.Makemkvcon$/,
           ~r/JackWeb\.Components\.StatusBar$/,
-          ~r/JackWeb\.DiscDetailLive$/,
-          ~r/JackWeb\.RipperLive$/,
           ~r/Jack\.Media\.RipInspector$/,
-          ~r/JackWeb\.RipDetailLive$/,
-          ~r/JackWeb\.RipJobsLive$/,
-          ~r/JackWeb\.RipVideoController$/,
-          ~r/JackWeb\.Components\.DeleteRipModal$/,
           ~r/Jack\.Media$/,
-          ~r/Jack\.Makemkvcon\.RipManager$/
         ]
       ]
     ]
@@ -105,7 +92,7 @@ defmodule Jack.MixProject do
       {:oidcc_plug, "~> 0.3"},
       {:mox, "~> 1.0", only: :test},
       {:typed_struct, "~> 0.3.0"},
-      {:dialyxir, "~> 1.4"}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
   end
 

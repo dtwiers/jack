@@ -1,7 +1,6 @@
 defmodule JackWeb.RipJobsLive do
   use JackWeb, :live_view
 
-  alias Jack.Makemkvcon.RipManager
   alias Jack.Media
   alias Jack.Media.RipInspector
 

@@ -1,7 +1,10 @@
 defmodule Jack.Ripper.ProcessAPI do
   @moduledoc false
 
-  @type streaming_result :: {:line, String.t()} | {:exit, non_neg_integer()} | {:timeout_exceeded, non_neg_integer()}
+  @type streaming_result ::
+          {:line, String.t()}
+          | {:exit, non_neg_integer()}
+          | {:timeout_exceeded, non_neg_integer()}
 
   @callback stream(args :: [String.t()]) :: Enumerable.t(streaming_result())
 

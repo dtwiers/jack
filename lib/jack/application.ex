@@ -13,10 +13,8 @@ defmodule Jack.Application do
         {DNSCluster, query: Application.get_env(:jack, :dns_cluster_query) || :ignore},
         {Oban, Application.fetch_env!(:jack, Oban)},
         {Phoenix.PubSub, name: Jack.PubSub},
-        Jack.Makemkvcon.DriveManager,
-        Jack.Makemkvcon.RipManager,
         JackWeb.Endpoint,
-        {Registry, keys: :unique, name: Jack.Ripper.DriveRegistry}
+        {Task.Supervisor, name: Jack.DriveTaskSupervisor}
       ]
       |> List.flatten()
 

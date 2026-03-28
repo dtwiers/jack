@@ -3,20 +3,25 @@ defmodule Jack.Ripper.Parser do
   Parser for ripper output messages.
   """
 
-  NimbleCSV.define(MakemkvconParser, separator: ",", escape: ~S["])
+  NimbleCSV.define(Jack.Ripper.CSVParser, separator: ",", escape: ~S["])
 
   alias Jack.Ripper.Parser.Messages.{
     CurrentProgressTitle,
     DiscInfoOutputMessage,
     DiscInformation,
     DriveScanMessage,
+    ExitStatus,
     Message,
     ProgressBarValues,
     StreamInformation,
+    TimeoutExceeded,
     TitleInformation,
     TotalProgressTitle
   }
 
+  def parse_line({:line, line}), do: parse_line(line)
+  def parse_line({:exit, code}), do: %ExitStatus{code: code}
+  def parse_line({:timeout_exceeded, timeout}), do: %TimeoutExceeded{timeout: timeout}
 
   def parse_line(line) do
     line
@@ -26,7 +31,7 @@ defmodule Jack.Ripper.Parser do
         nil
 
       trimmed ->
-        case MakemkvconParser.parse_string(trimmed, skip_headers: false) do
+        case Jack.Ripper.CSVParser.parse_string(trimmed, skip_headers: false) do
           [parts] -> parse_message(parts)
           _ -> nil
         end

@@ -62,7 +62,7 @@ defmodule Jack.Ripper.State do
 
     typedstruct do
       field :stream_index, non_neg_integer(), enforce: true
-      field :track_type, track_type(), enforce: true
+      field :track_type, track_type()
       field :codec_id, String.t()
       field :codec_name, String.t()
       field :codec_description, String.t()
@@ -130,5 +130,15 @@ defmodule Jack.Ripper.State do
 
   typedstruct enforce: true do
     field :system, SystemScan.t()
+  end
+
+  def new do
+    %__MODULE__{
+      system: %SystemScan{}
+    }
+  end
+
+  def reduce(message, state, opts \\ []) do
+    Jack.Ripper.StateReducer.apply(message, state, opts)
   end
 end

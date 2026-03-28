@@ -1,7 +1,6 @@
 defmodule JackWeb.RipperLive do
   use JackWeb, :live_view
 
-  alias Jack.Makemkvcon.{DriveManager, RipManager}
 
   @impl true
   def render(assigns) do

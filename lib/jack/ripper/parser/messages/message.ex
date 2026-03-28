@@ -11,4 +11,136 @@ defmodule Jack.Ripper.Parser.Messages.Message do
           format: String.t(),
           params: [String.t()]
         }
+
+  @spec new(map()) :: t()
+  def new(%{
+        code: code,
+        flags: flags,
+        count: count,
+        message: message,
+        format: format,
+        params: params
+      }) do
+    %__MODULE__{
+      code: parse_integer(code),
+      flags: parse_integer(flags),
+      count: parse_integer(count),
+      message: message,
+      format: format,
+      params: params || []
+    }
+  end
+
+  defp parse_integer(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {int, _} -> int
+      :error -> nil
+    end
+  end
+
+  defp parse_integer(value) when is_integer(value), do: value
+  defp parse_integer(_), do: nil
+end
+
+defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.Message do
+  alias Jack.Ripper.Parser.Messages.Message
+  alias Jack.Ripper.State
+
+  # Operation status codes
+  @operation_codes %{
+    5011 => :completed,
+    5012 => :error,
+    5013 => :error,
+    5014 => :error
+  }
+
+  @impl true
+  @doc """
+  Handles general messages, including operation status updates.
+
+  For operation status codes (5011-5014):
+    - 5011: :completed
+    - 5012, 5013, 5014: :error
+
+  Other messages are added to the system's messages list.
+
+  Optional opts:
+    - `:drive_index`: Required for operation status updates (5011-5014)
+  """
+  def apply(%Message{code: code, message: msg_text} = message, state, opts) do
+    case @operation_codes[code] do
+      nil ->
+        msg_data = %{code: message.code, message: message.message, params: message.params}
+
+        {state, _} =
+          get_and_update_in(
+            state,
+            [
+              Access.key(:system),
+              Access.key(:messages, [])
+            ],
+            fn messages -> {[msg_data | messages], messages} end
+          )
+
+        state
+
+      status ->
+        drive_index =
+          opts[:drive_index] ||
+            raise "drive_index required for Message operation status updates"
+
+        {updated_state, _} =
+          get_and_update_in(
+            state,
+            [
+              Access.key(:system),
+              Access.key(:drives, []),
+              Access.at(drive_index)
+            ],
+            fn
+              nil ->
+                {%State.Drive{
+                   index: drive_index,
+                   status: :not_attached,
+                   operation: %State.InfoOperation{progress: %State.Progress{}}
+                 }, nil}
+
+              drive ->
+                {%{drive | operation: update_operation(drive.operation, status)}, nil}
+            end
+          )
+
+        if status == :error do
+          {updated_state, _} =
+            get_and_update_in(
+              updated_state,
+              [
+                Access.key(:system),
+                Access.key(:errors, [])
+              ],
+              fn errors -> {[msg_text | errors], errors} end
+            )
+
+          updated_state
+        else
+          updated_state
+        end
+    end
+  end
+
+  defp update_operation(nil, _status) do
+    %State.InfoOperation{progress: %State.Progress{}}
+  end
+
+  defp update_operation(%State.InfoOperation{} = operation, _status) do
+    operation
+  end
+
+  defp update_operation(%State.RipOperation{} = operation, _status) do
+    operation
+  end
+
+  defp update_operation(_operation, _status) do
+    %State.InfoOperation{progress: %State.Progress{}}
+  end
 end
