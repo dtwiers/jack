@@ -82,24 +82,21 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.DriveScanMess
         )
     }
 
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:drives, [])
-        ],
-        fn drives ->
-          case Enum.find_index(drives, fn d -> d.index == message.index end) do
-            nil ->
-              {[drive | drives], drives}
+    update_in(
+      state,
+      [
+        Access.key(:system),
+        Access.key(:drives, [])
+      ],
+      fn drives ->
+        case Enum.find_index(drives, fn d -> d.index == message.index end) do
+          nil ->
+            [drive | drives]
 
-            idx ->
-              {List.replace_at(drives, idx, drive), drives}
-          end
+          idx ->
+            List.replace_at(drives, idx, drive)
         end
-      )
-
-    state
+      end
+    )
   end
 end

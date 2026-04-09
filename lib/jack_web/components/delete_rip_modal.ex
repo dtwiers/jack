@@ -5,7 +5,7 @@ defmodule JackWeb.Components.DeleteRipModal do
 
   use Phoenix.LiveComponent
 
-  import JackWeb.CoreComponents
+  use JackWeb.CoreComponents
 
   attr :rip_id, :integer, required: true
   attr :title, :string, required: true

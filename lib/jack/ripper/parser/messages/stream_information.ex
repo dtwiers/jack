@@ -156,17 +156,17 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         update_stream_field(state, drive_index, title_index, stream_index, field, value)
 
       :bitrate ->
-        update_stream_field(
+        update_stream_attributes(
           state,
           drive_index,
           title_index,
           stream_index,
           :bitrate,
-          String.to_integer(value)
+          value
         )
 
       :channel_count ->
-        update_stream_field(
+        update_stream_attributes(
           state,
           drive_index,
           title_index,
@@ -176,7 +176,7 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         )
 
       :sample_rate ->
-        update_stream_field(
+        update_stream_attributes(
           state,
           drive_index,
           title_index,
@@ -186,7 +186,7 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         )
 
       :bit_depth ->
-        update_stream_field(
+        update_stream_attributes(
           state,
           drive_index,
           title_index,
@@ -208,73 +208,50 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
              :channel_layout_alt,
              :conversion_note
            ] ->
-        attr_key = Atom.to_string(field)
-        update_stream_attributes(state, drive_index, title_index, stream_index, attr_key, value)
+        update_stream_attributes(state, drive_index, title_index, stream_index, field, value)
 
       field when field in [:info_html, :sequence_number] ->
-        attr_key = Atom.to_string(field)
-        update_stream_attributes(state, drive_index, title_index, stream_index, attr_key, value)
+        update_stream_attributes(state, drive_index, title_index, stream_index, field, value)
     end
   end
 
   defp update_stream_field(state, drive_index, title_index, stream_index, field, value) do
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:drives, []),
-          Access.at(drive_index),
-          Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-          Access.key(:titles, %{}),
-          Access.key(title_index, %State.Title{index: title_index, attributes: %{}, streams: []}),
-          Access.key(:streams, [])
-        ],
-        fn streams ->
-          case Enum.find_index(streams, fn s -> s.stream_index == stream_index end) do
-            nil ->
-              stream = %State.Stream{stream_index: stream_index, attributes: %{}}
-              {[%{stream | field => value} | streams], streams}
-
-            idx ->
-              stream = Enum.at(streams, idx)
-              updated_stream = %{stream | field => value}
-              {List.replace_at(streams, idx, updated_stream), streams}
-          end
-        end
-      )
-
-    state
+    update_stream(state, drive_index, title_index, stream_index, fn stream ->
+      %{stream | field => value}
+    end)
   end
 
   defp update_stream_attributes(state, drive_index, title_index, stream_index, key, value) do
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:drives, []),
-          Access.at(drive_index),
-          Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-          Access.key(:titles, %{}),
-          Access.key(title_index, %State.Title{index: title_index, attributes: %{}, streams: []}),
-          Access.key(:streams, [])
-        ],
-        fn streams ->
-          case Enum.find_index(streams, fn s -> s.stream_index == stream_index end) do
-            nil ->
-              stream = %State.Stream{stream_index: stream_index, attributes: %{key => value}}
-              {[stream | streams], streams}
+    update_stream(state, drive_index, title_index, stream_index, fn stream ->
+      %{stream | attributes: Map.put(stream.attributes, key, value)}
+    end)
+  end
 
-            idx ->
-              stream = Enum.at(streams, idx)
-              updated_attrs = Map.put(stream.attributes || %{}, key, value)
-              updated_stream = %{stream | attributes: updated_attrs}
-              {List.replace_at(streams, idx, updated_stream), streams}
-          end
+  defp update_stream(state, drive_index, title_index, stream_index, update_fun) do
+    State.update_drive_by_index(state, drive_index, fn drive ->
+      disc = drive.disc || %State.Disc{attributes: %{}, titles: %{}}
+
+      title =
+        Map.get(disc.titles, title_index, %State.Title{
+          index: title_index,
+          attributes: %{},
+          streams: []
+        })
+
+      streams =
+        case Enum.find_index(title.streams, &(&1.stream_index == stream_index)) do
+          nil ->
+            [
+              update_fun.(%State.Stream{stream_index: stream_index, attributes: %{}})
+              | title.streams
+            ]
+
+          index ->
+            List.update_at(title.streams, index, update_fun)
         end
-      )
 
-    state
+      updated_title = %{title | streams: streams}
+      %{drive | disc: %{disc | titles: Map.put(disc.titles, title_index, updated_title)}}
+    end)
   end
 end

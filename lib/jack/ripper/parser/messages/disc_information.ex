@@ -69,71 +69,30 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.DiscInformati
 
     case @disc_attributes[id] do
       nil ->
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index),
-              Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-              Access.key(:attributes, %{})
-            ],
-            &Map.put(&1, id, value)
-          )
-
-        state
+        update_disc(state, drive_index, fn disc ->
+          %{disc | attributes: Map.put(disc.attributes, id, value)}
+        end)
 
       :disc_type ->
         disc_type = normalize_disc_type(value)
 
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index),
-              Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}})
-            ],
-            &%{&1 | disc_type: disc_type}
-          )
-
-        state
+        update_disc(state, drive_index, &%{&1 | disc_type: disc_type})
 
       field when field in [:name, :language_code, :language_name, :volume_name] ->
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index),
-              Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}})
-            ],
-            &%{&1 | field => value}
-          )
-
-        state
+        update_disc(state, drive_index, &%{&1 | field => value})
 
       field when field in [:disc_name_alt, :source_info_html, :sequence_number] ->
-        attr_key = Atom.to_string(field)
-
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index),
-              Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-              Access.key(:attributes, %{})
-            ],
-            &Map.put(&1, attr_key, value)
-          )
-
-        state
+        update_disc(state, drive_index, fn disc ->
+          %{disc | attributes: Map.put(disc.attributes, field, value)}
+        end)
     end
+  end
+
+  defp update_disc(state, drive_index, update_fun) do
+    State.update_drive_by_index(state, drive_index, fn drive ->
+      disc = drive.disc || %State.Disc{attributes: %{}, titles: %{}}
+      %{drive | disc: update_fun.(disc)}
+    end)
   end
 
   defp normalize_disc_type("Blu-ray disc"), do: :blu_ray

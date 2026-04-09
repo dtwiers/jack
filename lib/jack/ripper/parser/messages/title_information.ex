@@ -83,42 +83,14 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.TitleInformat
 
     case @title_attributes[id] do
       nil ->
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index),
-              Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-              Access.key(:titles, %{}),
-              Access.key(title_index, %State.Title{
-                index: title_index,
-                attributes: %{},
-                streams: []
-              }),
-              Access.key(:attributes, %{})
-            ],
-            &Map.put(&1, id, value)
-          )
-
-        state
+        update_title(state, drive_index, title_index, fn title ->
+          %{title | attributes: Map.put(title.attributes, id, value)}
+        end)
 
       :size_bytes ->
         size_bytes = parse_integer(value)
 
-        update_in(
-          state,
-          [
-            Access.key(:system),
-            Access.key(:drives, []),
-            Access.at(drive_index),
-            Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-            Access.key(:titles, %{}),
-            Access.key(title_index, %State.Title{index: title_index, attributes: %{}, streams: []})
-          ],
-          &%{&1 | size_bytes: size_bytes}
-        )
+        update_title(state, drive_index, title_index, &%{&1 | size_bytes: size_bytes})
 
       field
       when field in [
@@ -131,37 +103,31 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.TitleInformat
              :language_name,
              :description
            ] ->
-        update_in(
-          state,
-          [
-            Access.key(:system),
-            Access.key(:drives, []),
-            Access.at(drive_index),
-            Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-            Access.key(:titles, %{}),
-            Access.key(title_index, %State.Title{index: title_index, attributes: %{}, streams: []})
-          ],
-          &%{&1 | field => value}
-        )
+        update_title(state, drive_index, title_index, &%{&1 | field => value})
 
       field
       when field in [:chapter_count, :size_human, :angle_count, :info_html, :sequence_number] ->
-        attr_key = Atom.to_string(field)
-
-        update_in(
-          state,
-          [
-            Access.key(:system),
-            Access.key(:drives, []),
-            Access.at(drive_index),
-            Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-            Access.key(:titles, %{}),
-            Access.key(title_index, %State.Title{index: title_index, attributes: %{}, streams: []}),
-            Access.key(:attributes, %{})
-          ],
-          &Map.put(&1, attr_key, value)
-        )
+        update_title(state, drive_index, title_index, fn title ->
+          %{title | attributes: Map.put(title.attributes, field, value)}
+        end)
     end
+  end
+
+  defp update_title(state, drive_index, title_index, update_fun) do
+    State.update_drive_by_index(state, drive_index, fn drive ->
+      disc = drive.disc || %State.Disc{attributes: %{}, titles: %{}}
+
+      title =
+        Map.get(disc.titles, title_index, %State.Title{
+          index: title_index,
+          attributes: %{},
+          streams: []
+        })
+
+      updated_title = update_fun.(title)
+
+      %{drive | disc: %{disc | titles: Map.put(disc.titles, title_index, updated_title)}}
+    end)
   end
 
   defp parse_integer(value) when is_binary(value) do

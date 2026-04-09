@@ -16,7 +16,7 @@ defmodule JackWeb.RipDetailLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="space-y-6 pb-6">
         <section class="overflow-hidden rounded-[2rem] border border-base-300/70 bg-base-100 shadow-sm">
           <div class="space-y-5 px-5 py-6 sm:px-8 sm:py-8">
@@ -142,7 +142,7 @@ defmodule JackWeb.RipDetailLive do
         title={rip_title(@rip)}
         show={@show_delete_modal}
       />
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 

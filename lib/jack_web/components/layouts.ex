@@ -32,52 +32,9 @@ defmodule JackWeb.Layouts do
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
   slot :inner_block, required: true
+  attr :socket, :any, required: true
 
   def app(assigns) do
-    ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
-        <.link navigate={~p"/"} class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/jack-logo.png"} width="36" height="36" class="rounded-full" />
-          <span class="text-lg font-semibold">Jack</span>
-        </.link>
-      </div>
-      <div class="flex-none">
-        <ul class="flex flex-column px-1 space-x-4 items-center">
-          <li>
-            <.theme_toggle />
-          </li>
-          <li>
-            <.button navigate={~p"/"} variant="primary">
-              Get Started
-            </.button>
-          </li>
-        </ul>
-      </div>
-    </header>
-
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
-        {render_slot(@inner_block)}
-      </div>
-    </main>
-
-    <.flash_group flash={@flash} />
-    """
-  end
-
-  @doc """
-  Renders the ripper app layout with status bar.
-  """
-  attr :flash, :map, required: true, doc: "the map of flash messages"
-
-  attr :current_scope, :map,
-    default: nil,
-    doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
-
-  slot :inner_block, required: true
-
-  def ripper_app(assigns) do
     ~H"""
     <div class="flex flex-col h-dvh overflow-hidden">
       <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8 flex-none">
@@ -169,27 +126,13 @@ defmodule JackWeb.Layouts do
         </div>
       </header>
 
-      <main class="px-4 sm:px-6 lg:px-8 py-8 flex-1 overflow-y-auto">
+      <main class="px-4 sm:px-6 lg:px-8 py-2 flex-1 overflow-y-auto">
         <div class="mx-auto max-w-4xl">
           {render_slot(@inner_block)}
         </div>
       </main>
 
-      <.live_component module={JackWeb.Components.StatusBar} id="status-bar" />
-
-      <.live_component
-        module={JackWeb.Components.CancelJobModal}
-        id="cancel-job-modal"
-        job_id={
-          if assigns[:show_cancel_modal], do: Map.get(assigns[:show_cancel_modal], :job_id), else: nil
-        }
-        disc_name={
-          if assigns[:show_cancel_modal],
-            do: Map.get(assigns[:show_cancel_modal], :disc_name),
-            else: nil
-        }
-        show={assigns[:show_cancel_modal] != nil}
-      />
+      {live_render(@socket, JackWeb.StatusBarLive, id: "status-bar", sticky: true)}
 
       <.flash_group flash={@flash} />
     </div>

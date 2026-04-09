@@ -6,7 +6,7 @@ defmodule JackWeb.UserLive.Login do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="mx-auto max-w-sm space-y-4">
         <div class="text-center">
           <.header>
@@ -51,7 +51,7 @@ defmodule JackWeb.UserLive.Login do
             required
             phx-mounted={JS.focus()}
           />
-          <.button variant="primary" class="w-full">
+          <.button variant={:default} color={:primary} class="w-full">
             Log in with email <span aria-hidden="true">→</span>
           </.button>
         </.form>
@@ -80,15 +80,15 @@ defmodule JackWeb.UserLive.Login do
             label="Password"
             autocomplete="current-password"
           />
-          <.button variant="primary" class="w-full" name={@form[:remember_me].name} value="true">
+          <.button color={:primary} class="w-full" name={@form[:remember_me].name} value="true">
             Log in and stay logged in <span aria-hidden="true">→</span>
           </.button>
-          <.button variant="secondary" class="w-full mt-2">
+          <.button color={:secondary} class="w-full mt-2">
             Log in only this time
           </.button>
         </.form>
       </div>
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 

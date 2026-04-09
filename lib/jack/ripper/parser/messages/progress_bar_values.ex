@@ -57,16 +57,56 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.ProgressBarVa
   def apply(%ProgressBarValues{current: current, total: total, max: max}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for ProgressBarValues"
 
-    update_in(
-      state,
-      [
-        Access.key(:system),
-        Access.key(:drives, []),
-        Access.at(drive_index),
-        Access.key(:operation, %State.InfoOperation{progress: %State.Progress{}}),
-        Access.key(:progress, %State.Progress{})
-      ],
-      &%{&1 | current_progress: current, total_progress: total, max: max}
-    )
+    case opts[:operation] do
+      :scan ->
+        update_in(
+          state,
+          [
+            Access.key(:system),
+            Access.key(:progress, %State.Progress{})
+          ],
+          &%{&1 | current_progress: current, total_progress: total, max: max}
+        )
+
+      _ ->
+        ensure_operation_registered!(state, drive_index, :info)
+
+        update_drive_progress(state, drive_index, fn progress ->
+          %{progress | current_progress: current, total_progress: total, max: max}
+        end)
+    end
+  end
+
+  defp ensure_operation_registered!(state, drive_index, expected_operation) do
+    drive = Enum.find(state.system.drives, &(&1.index == drive_index))
+
+    cond do
+      is_nil(drive) ->
+        raise "#{expected_operation} operation cannot update missing drive #{drive_index}"
+
+      is_nil(drive.operation) ->
+        raise "#{expected_operation} operation was not registered for drive #{drive_index}"
+
+      expected_operation == :info and not match?(%State.InfoOperation{}, drive.operation) ->
+        raise "#{expected_operation} operation expected InfoOperation for drive #{drive_index}"
+
+      expected_operation == :rip and not match?(%State.RipOperation{}, drive.operation) ->
+        raise "#{expected_operation} operation expected RipOperation for drive #{drive_index}"
+
+      true ->
+        :ok
+    end
+  end
+
+  defp update_drive_progress(state, drive_index, update_fun) do
+    update_in(state, [Access.key(:system), Access.key(:drives, [])], fn drives ->
+      Enum.map(drives, fn drive ->
+        if drive.index == drive_index do
+          put_in(drive.operation.progress, update_fun.(drive.operation.progress))
+        else
+          drive
+        end
+      end)
+    end)
   end
 end

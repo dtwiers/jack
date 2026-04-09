@@ -85,7 +85,7 @@ defmodule JackWeb do
       # HTML escaping functionality
       import Phoenix.HTML
       # Core UI components
-      import JackWeb.CoreComponents
+      use JackWeb.CoreComponents
 
       # Common modules used in templates
       alias JackWeb.Layouts

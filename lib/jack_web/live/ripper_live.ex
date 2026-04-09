@@ -1,11 +1,29 @@
 defmodule JackWeb.RipperLive do
   use JackWeb, :live_view
 
+  alias Jack.MasterStatus
+  alias Jack.Ripper.Coordinator
+  alias Phoenix.PubSub
+  use JackWeb.CoreComponents
+
+  import JackWeb.Components.DriveCard
 
   @impl true
   def render(assigns) do
+    drives = assigns.state.ripper_state.system.drives || []
+    active_drives = Enum.reject(drives, fn drive -> drive.status == :not_attached end)
+
+    scan_status =
+      assigns.state.ripper_state.system.status || :not_started
+
+    assigns =
+      assigns
+      |> assign(:drives, drives)
+      |> assign(:active_drives, active_drives)
+      |> assign(:scan_status, scan_status)
+
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <div>
@@ -15,151 +33,95 @@ defmodule JackWeb.RipperLive do
           <.button
             phx-click="scan_drives"
             phx-disable-with="Scanning..."
-            disabled={@scanning or @loading_drive != nil}
+            variant={:active}
+            color={:neutral}
+            loading?={@scan_status == :in_progress}
+            icon="hero-arrow-path"
           >
-            <.icon
-              name="hero-arrow-path"
-              class={"size-4 mr-2 #{if @scanning, do: "animate-spin", else: ""}"}
-            /> Scan Drives
+            Scan Drives
           </.button>
         </div>
 
-        <div :if={@scanning} class="flex items-center gap-2 text-base-content/70">
-          <.icon name="hero-arrow-path" class="size-4 animate-spin" />
+        <div
+          :if={@scan_status == :in_progress and @active_drives == []}
+          class="flex items-center gap-2 text-base-content/70"
+        >
+          <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
           <span>Scanning drives...</span>
         </div>
 
-        <div :if={!@scanning and @drives == %{}} class="text-center py-12 text-base-content/50">
+        <div
+          :if={@drives == [] and @scan_status not in [:in_progress, :error]}
+          class="text-center py-12 text-base-content/50"
+        >
           <.icon name="hero-circle-stack" class="size-12 mx-auto mb-4 opacity-50" />
           <p>No drives detected. Click "Scan Drives" to refresh.</p>
         </div>
 
-        <div :if={@drives != %{}} class="space-y-4">
-          <.drive_list
-            drives={@drives}
-            disc={@disc}
-            loading_drive={@loading_drive}
-            selected_drive={@selected_drive}
+        <div class="drive-list flex flex-col gap-4">
+          <.drive_card
+            :for={drive <- @active_drives}
+            name={drive.drive_name}
+            device={drive.device_name}
+            index={drive.index}
+            status={drive.status}
+            disc={drive.disc}
+            loading?={@scan_status == :in_progress}
           />
         </div>
       </div>
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 
   @impl true
   def mount(_params, _session, socket) do
-    DriveManager.subscribe()
-    RipManager.subscribe()
-
-    state = DriveManager.get_state()
-    jobs = RipManager.get_jobs()
-
-    push_status_bar(
-      state.scanning,
-      state.loading_drive,
-      jobs,
-      state.scanning_progress,
-      state.loading_progress
-    )
+    PubSub.subscribe(Jack.PubSub, "master_state")
+    state = MasterStatus.get_state()
 
     {:ok,
      socket
-     |> assign(:drives, state.drives)
-     |> assign(:disc, state.disc)
-     |> assign(:loading_drive, state.loading_drive)
-     |> assign(:selected_drive, state.selected_drive)
-     |> assign(:scanning, state.scanning)}
+     |> assign(state: state, scanning_ref: nil)}
   end
 
   @impl true
   def handle_event("scan_drives", _params, socket) do
-    DriveManager.scan_drives()
+    %Task{ref: ref} = Coordinator.scan()
 
-    push_status_bar(
-      true,
-      socket.assigns.loading_drive,
-      [],
-      nil,
-      socket.assigns[:loading_progress]
-    )
-
-    {:noreply, assign(socket, scanning: true)}
+    {:noreply, assign(socket, scanning_ref: ref)}
   end
 
   @impl true
-  def handle_event("select_drive", %{"index" => index_str}, socket) do
-    index = String.to_integer(index_str)
-
-    if socket.assigns.loading_drive == nil do
-      DriveManager.load_disc(index)
-    end
-
+  def handle_event("select_drive", %{"index" => _index_str}, socket) do
     {:noreply, socket}
   end
 
   @impl true
   def handle_event("cancel_load", _params, socket) do
-    DriveManager.cancel_load()
     {:noreply, socket}
   end
 
   @impl true
   def handle_event("show_cancel_modal", %{"job-id" => job_id, "disc-name" => disc_name}, socket) do
-    send_update(JackWeb.Components.StatusBar,
-      id: "status-bar",
-      show_cancel_modal: %{job_id: job_id, disc_name: disc_name}
-    )
-
-    send_update(JackWeb.Components.CancelJobModal,
-      id: "cancel-job-modal",
-      job_id: job_id,
-      disc_name: disc_name,
-      show: true
-    )
-
     {:noreply, socket}
   end
 
   @impl true
-  def handle_info({:state_updated, state}, socket) do
-    push_status_bar(
-      state.scanning,
-      state.loading_drive,
-      nil,
-      state.scanning_progress,
-      state.loading_progress
-    )
-
+  def handle_info(%MasterStatus{} = state, socket) do
     {:noreply,
      socket
-     |> assign(:drives, state.drives)
-     |> assign(:disc, state.disc)
-     |> assign(:loading_drive, state.loading_drive)
-     |> assign(:selected_drive, state.selected_drive)
-     |> assign(:scanning, state.scanning)}
+     |> assign(:state, state)}
   end
 
   @impl true
-  def handle_info({:rip_job_updated, job}, socket) do
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_updated: job)
-
-    if job.status in [:failed, :cancelled] do
-      Process.send_after(self(), {:dismiss_job, job.id}, 30_000)
-    end
-
+  def handle_info({:DOWN, _ref, :process, _pid, _exit_status}, socket) do
+    # stray task completion messages
     {:noreply, socket}
   end
 
   @impl true
-  def handle_info({:rip_job_deleted, job_id}, socket) do
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_info({:dismiss_job, job_id}, socket) do
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
+  def handle_info({_ref, :ok}, socket) do
+    # stray task creation messages
     {:noreply, socket}
   end
 
@@ -215,7 +177,7 @@ defmodule JackWeb.RipperLive do
                     <.icon name="hero-arrow-path" class="size-4 animate-spin" />
                     <span class="text-sm text-base-content/70">Loading...</span>
                   </span>
-                  <.button type="button" variant="ghost" size="xs" phx-click="cancel_load">
+                  <.button type="button" variant={:ghost} size={:xs} phx-click="cancel_load">
                     Cancel
                   </.button>
                 <% else %>

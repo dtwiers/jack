@@ -22,51 +22,42 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.ExitStatus do
   def apply(%ExitStatus{code: 0}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for ExitStatus"
 
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:drives, []),
-          Access.at(drive_index)
-        ],
-        fn
-          nil -> {%State.Drive{index: drive_index, status: :not_attached}, nil}
-          drive -> {%{drive | operation: nil}, nil}
-        end
-      )
-
-    state
+    update_in(
+      state,
+      [
+        Access.key(:system),
+        Access.key(:drives, []),
+        Access.at(drive_index)
+      ],
+      fn
+        nil -> %State.Drive{index: drive_index, status: :not_attached}
+        drive -> %{drive | operation: nil}
+      end
+    )
   end
 
   def apply(%ExitStatus{code: code}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for ExitStatus"
     error_msg = "makemkvcon exited with code #{code}"
 
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:errors, [])
-        ],
-        fn errors -> {[error_msg | errors], errors} end
-      )
-
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:drives, []),
-          Access.at(drive_index)
-        ],
-        fn
-          nil -> {%State.Drive{index: drive_index, status: :not_attached}, nil}
-          drive -> {%{drive | operation: nil}, nil}
-        end
-      )
-
     state
+    |> update_in(
+      [
+        Access.key(:system),
+        Access.key(:errors, [])
+      ],
+      fn errors -> [error_msg | errors] end
+    )
+    |> update_in(
+      [
+        Access.key(:system),
+        Access.key(:drives, []),
+        Access.at(drive_index)
+      ],
+      fn
+        nil -> %State.Drive{index: drive_index, status: :not_attached}
+        drive -> %{drive | operation: nil}
+      end
+    )
   end
 end

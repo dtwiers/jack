@@ -14,7 +14,8 @@ defmodule Jack.Application do
         {Oban, Application.fetch_env!(:jack, Oban)},
         {Phoenix.PubSub, name: Jack.PubSub},
         JackWeb.Endpoint,
-        {Task.Supervisor, name: Jack.DriveTaskSupervisor}
+        {Task.Supervisor, name: Jack.DriveTaskSupervisor},
+        Jack.MasterStatus
       ]
       |> List.flatten()
 

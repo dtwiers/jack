@@ -72,25 +72,22 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.Message do
       nil ->
         msg_data = %{code: message.code, message: message.message, params: message.params}
 
-        {state, _} =
-          get_and_update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:messages, [])
-            ],
-            fn messages -> {[msg_data | messages], messages} end
-          )
-
-        state
+        update_in(
+          state,
+          [
+            Access.key(:system),
+            Access.key(:messages, [])
+          ],
+          fn messages -> [msg_data | messages] end
+        )
 
       status ->
         drive_index =
           opts[:drive_index] ||
             raise "drive_index required for Message operation status updates"
 
-        {updated_state, _} =
-          get_and_update_in(
+        updated_state =
+          update_in(
             state,
             [
               Access.key(:system),
@@ -99,32 +96,44 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.Message do
             ],
             fn
               nil ->
-                {%State.Drive{
-                   index: drive_index,
-                   status: :not_attached,
-                   operation: %State.InfoOperation{progress: %State.Progress{}}
-                 }, nil}
+                %State.Drive{
+                  index: drive_index,
+                  status: :not_attached,
+                  operation: %State.InfoOperation{progress: %State.Progress{}}
+                }
 
               drive ->
-                {%{drive | operation: update_operation(drive.operation, status)}, nil}
+                %{drive | operation: update_operation(drive.operation, status)}
             end
           )
 
         if status == :error do
-          {updated_state, _} =
-            get_and_update_in(
-              updated_state,
-              [
-                Access.key(:system),
-                Access.key(:errors, [])
-              ],
-              fn errors -> {[msg_text | errors], errors} end
-            )
-
-          updated_state
+          update_in(
+            updated_state,
+            [
+              Access.key(:system),
+              Access.key(:errors, [])
+            ],
+            fn errors -> [msg_text | errors] end
+          )
         else
           updated_state
         end
+    end
+    |> open_scan(opts)
+  end
+
+  defp open_scan(state, opts) do
+    operation = Keyword.get(opts, :operation, nil)
+
+    if operation == :scan do
+      put_in(
+        state,
+        [:system, :status] |> Enum.map(&Access.key(&1)),
+        :in_progress
+      )
+    else
+      state
     end
   end
 

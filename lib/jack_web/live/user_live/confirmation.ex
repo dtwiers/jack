@@ -6,7 +6,7 @@ defmodule JackWeb.UserLive.Confirmation do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="mx-auto max-w-sm">
         <div class="text-center">
           <.header>Welcome {@user.email}</.header>
@@ -25,13 +25,13 @@ defmodule JackWeb.UserLive.Confirmation do
           <.button
             name={@form[:remember_me].name}
             value="true"
-            variant="primary"
+            color={:primary}
             phx-disable-with="Confirming..."
             class="w-full"
           >
             Confirm and stay logged in
           </.button>
-          <.button variant="secondary" phx-disable-with="Confirming..." class="w-full mt-2">
+          <.button color={:secondary} phx-disable-with="Confirming..." class="w-full mt-2">
             Confirm and log in only this time
           </.button>
         </.form>
@@ -47,20 +47,20 @@ defmodule JackWeb.UserLive.Confirmation do
         >
           <input type="hidden" name={@form[:token].name} value={@form[:token].value} />
           <%= if @current_scope do %>
-            <.button variant="primary" phx-disable-with="Logging in..." class="w-full">
+            <.button color={:primary} phx-disable-with="Logging in..." class="w-full">
               Log in
             </.button>
           <% else %>
             <.button
               name={@form[:remember_me].name}
               value="true"
-              variant="primary"
+              color={:primary}
               phx-disable-with="Logging in..."
               class="w-full"
             >
               Keep me logged in on this device
             </.button>
-            <.button variant="secondary" phx-disable-with="Logging in..." class="w-full mt-2">
+            <.button color={:secondary} phx-disable-with="Logging in..." class="w-full mt-2">
               Log me in only this time
             </.button>
           <% end %>
@@ -70,7 +70,7 @@ defmodule JackWeb.UserLive.Confirmation do
           Tip: If you prefer passwords, you can enable them in the user settings.
         </p>
       </div>
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 

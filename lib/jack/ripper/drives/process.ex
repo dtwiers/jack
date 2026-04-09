@@ -2,16 +2,32 @@ defmodule Jack.Ripper.Process do
   @moduledoc false
 
   @behaviour Jack.Ripper.ProcessAPI
-  @timeout 15000
+  @behaviour Jack.Ripper.ProcessRunner
+  @timeout 15_000
   @binary_name "makemkvcon"
 
   @impl true
   def stream(args) do
+    stream(fn _port -> :ok end, args)
+  end
+
+  @impl true
+  def stream(on_port_open, args) when is_function(on_port_open, 1) do
     Stream.resource(
-      fn -> {:running, open_port(args), ""} end,
+      fn ->
+        port = open_port(args)
+        on_port_open.(port)
+        {:running, port, ""}
+      end,
       &handle_messages/1,
       &dispose_port/1
     )
+  end
+
+  @impl true
+  def kill(port) do
+    Port.close(port)
+    :ok
   end
 
   defp open_port(args) do

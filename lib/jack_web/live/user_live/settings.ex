@@ -8,7 +8,7 @@ defmodule JackWeb.UserLive.Settings do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="text-center">
         <.header>
           Account Settings
@@ -58,11 +58,11 @@ defmodule JackWeb.UserLive.Settings do
           label="Confirm new password"
           autocomplete="new-password"
         />
-        <.button variant="primary" phx-disable-with="Saving...">
+        <.button variant={:default} color={:primary} phx-disable-with="Saving...">
           Save Password
         </.button>
       </.form>
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 

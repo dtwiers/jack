@@ -7,7 +7,7 @@ defmodule JackWeb.UserLive.Registration do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.ripper_app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <div class="mx-auto max-w-sm">
         <div class="text-center">
           <.header>
@@ -32,12 +32,12 @@ defmodule JackWeb.UserLive.Registration do
             phx-mounted={JS.focus()}
           />
 
-          <.button variant="primary" phx-disable-with="Creating account..." class="w-full">
+          <.button color={:primary} phx-disable-with="Creating account..." class="w-full">
             Create an account
           </.button>
         </.form>
       </div>
-    </Layouts.ripper_app>
+    </Layouts.app>
     """
   end
 

@@ -8,11 +8,17 @@ defmodule Jack.Ripper.ProcessAPI do
 
   @callback stream(args :: [String.t()]) :: Enumerable.t(streaming_result())
 
+  @callback kill(port()) :: :ok
+
   defp implementation do
     Application.get_env(:jack, :ripper_process, Jack.Ripper.Process)
   end
 
   def stream(args) do
     implementation().stream(args)
+  end
+
+  def kill(port) do
+    implementation().kill(port)
   end
 end

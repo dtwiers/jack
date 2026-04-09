@@ -51,6 +51,12 @@ defmodule JackWeb.Router do
       live_dashboard "/dashboard", metrics: JackWeb.Telemetry
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
+
+    scope "/.well-known" do
+      pipe_through :browser
+
+      get "/appspecific/com.chrome.devtools.json", JackWeb.DevToolsController, :show
+    end
   end
 
   ## Authentication routes
@@ -80,6 +86,7 @@ defmodule JackWeb.Router do
       live "/users/register", UserLive.Registration, :new
       live "/users/log-in", UserLive.Login, :new
       live "/users/log-in/:token", UserLive.Confirmation, :new
+      live "/show-and-tell", ShowAndTellLive, :index
     end
 
     post "/users/log-in", UserSessionController, :create

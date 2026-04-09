@@ -26,7 +26,7 @@ defmodule Jack.MixProject do
           ~r/JackWeb\.Router$/,
           ~r/JackWeb\.Components\.StatusBar$/,
           ~r/Jack\.Media\.RipInspector$/,
-          ~r/Jack\.Media$/,
+          ~r/Jack\.Media$/
         ]
       ]
     ]
@@ -92,7 +92,8 @@ defmodule Jack.MixProject do
       {:oidcc_plug, "~> 0.3"},
       {:mox, "~> 1.0", only: :test},
       {:typed_struct, "~> 0.3.0"},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:mishka_chelekom, "~> 0.0.8", only: :dev}
     ]
   end
 

@@ -32,6 +32,21 @@ defmodule Jack.Ripper.State do
       field :attributes, %{non_neg_integer() => String.t()}, default: %{}
       field :titles, %{non_neg_integer() => Title.t()}, default: %{}
     end
+
+    def get_resolutions(title) do
+      title.streams
+      |> Enum.filter(fn stream ->
+        resolution = Map.get(stream.attributes, :resolution)
+        is_binary(resolution) and Enum.count(String.split(resolution, "x")) == 2
+      end)
+      |> Enum.map(& &1.attributes.resolution)
+      |> Enum.map(fn res ->
+        [resx_string, resy_string] = String.split(res, "x")
+        {resx, _} = Integer.parse(resx_string)
+        {resy, _} = Integer.parse(resy_string)
+        {resx, resy}
+      end)
+    end
   end
 
   defmodule Title do
@@ -45,9 +60,11 @@ defmodule Jack.Ripper.State do
       field :duration, String.t()
       field :size_bytes, non_neg_integer()
       field :source_file, String.t()
-      # TODO: figure out if this is really necessary
       field :output_filename, String.t()
       field :segment_map, String.t()
+      field :language_code, String.t()
+      field :language_name, String.t()
+      field :description, String.t()
       field :attributes, %{non_neg_integer() => String.t()}, default: %{}
       field :streams, [Stream.t()], default: []
     end
@@ -115,10 +132,13 @@ defmodule Jack.Ripper.State do
     use TypedStruct
 
     typedstruct do
-      field :progress, Progress.t()
+      field :progress, Progress.t(), default: %Progress{}
       field :drives, [Drive.t()], default: []
-      field :messages, [map()]
-      field :errors, [String.t()]
+      field :messages, [map()], default: []
+      field :errors, [String.t()], default: []
+
+      field :status, :not_started | :in_progress | :success | :error | :cancelled,
+        default: :not_started
     end
 
     def add_drive(%Drive{} = drive, state) do
@@ -136,6 +156,18 @@ defmodule Jack.Ripper.State do
     %__MODULE__{
       system: %SystemScan{}
     }
+  end
+
+  def get_drive_by_index(%__MODULE__{} = state, drive_index) do
+    Enum.find(state.system.drives, &(&1.index == drive_index))
+  end
+
+  def update_drive_by_index(%__MODULE__{} = state, drive_index, update_fun)
+      when is_function(update_fun, 1) do
+    case Enum.find_index(state.system.drives, &(&1.index == drive_index)) do
+      nil -> raise "drive #{drive_index} was not found in state"
+      index -> put_in(state.system.drives, List.update_at(state.system.drives, index, update_fun))
+    end
   end
 
   def reduce(message, state, opts \\ []) do

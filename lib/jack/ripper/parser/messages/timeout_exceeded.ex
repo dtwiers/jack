@@ -19,18 +19,15 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.TimeoutExceed
   alias Jack.Ripper.Parser.Messages.TimeoutExceeded
 
   def apply(%TimeoutExceeded{timeout: timeout}, state, _opts) do
-    {state, _} =
-      get_and_update_in(
-        state,
-        [
-          Access.key(:system),
-          Access.key(:errors, [])
-        ],
-        fn errors ->
-          {["makemkvcon process timed out after #{timeout}ms" | errors], errors}
-        end
-      )
-
-    state
+    update_in(
+      state,
+      [
+        Access.key(:system),
+        Access.key(:errors, [])
+      ],
+      fn errors ->
+        ["makemkvcon process timed out after #{timeout}ms" | errors]
+      end
+    )
   end
 end
