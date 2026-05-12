@@ -37,6 +37,11 @@ defmodule JackWeb.StatusBarLive do
     {:noreply, socket}
   end
 
+  def handle_event("cancel_job", %{"id" => "info-progress"}, socket) do
+    MasterStatus.stop_ripper_operation(:info)
+    {:noreply, socket}
+  end
+
   @impl true
   def handle_event("collapse", %{"id" => "scanning-progress"}, socket) do
     {:noreply, assign(socket, scan_card_variant: :minimized)}
@@ -81,8 +86,15 @@ defmodule JackWeb.StatusBarLive do
       scan_current_progress: (progress.current_progress || 0.0) / (progress.max || 1.0) * 100.0,
       scan_card_variant:
         cond do
-          starting_scanning?(state, old_state) -> :full
-          true -> Map.get(old_state, :scan_card_variant, :full)
+          starting_scanning?(state, old_state) ->
+            :full
+
+          true ->
+            Map.get(
+              old_state,
+              :scan_card_variant,
+              if(scan_status == :in_progress, do: :full, else: :minimized)
+            )
         end,
       info_operation: info_operation || %{},
       info_status: info_status,
@@ -96,8 +108,15 @@ defmodule JackWeb.StatusBarLive do
         normalize_progress(Map.get(info_progress, :total_progress), Map.get(info_progress, :max)),
       info_card_variant:
         cond do
-          starting_info_scan?(info_status, old_state) -> :full
-          true -> Map.get(old_state, :info_card_variant, :full)
+          starting_info_scan?(info_status, old_state) ->
+            :full
+
+          true ->
+            Map.get(
+              old_state,
+              :info_card_variant,
+              if(info_status == :in_progress, do: :full, else: :minimized)
+            )
         end
     }
     |> schedule_close_scanning_card(old_state)

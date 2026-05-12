@@ -37,7 +37,7 @@ defmodule JackWeb.Components.DriveCard do
   defp disc_info(%{disc: %{name: ""}} = assigns) do
     ~H"""
     <h2 class="card-title font-sans font-normal text-base-content/70">
-      "No Disc"
+      No Disc
     </h2>
     """
   end
@@ -45,7 +45,7 @@ defmodule JackWeb.Components.DriveCard do
   defp disc_info(%{disc: nil} = assigns) do
     ~H"""
     <h2 class="card-title font-sans font-normal text-base-content/70">
-      "No Disc"
+      No Disc
     </h2>
     """
   end

@@ -38,7 +38,7 @@ defmodule JackWeb.Components.StatusCard do
       class="relative flex flex-row justify-between border border-base-content/30 rounded-lg text-base-content h-0"
     >
       <div class="absolute -top-5 flex flex-row justify-between w-full">
-        <div class="flex flex-row gap-4 items-center ml-2">
+        <div class="flex flex-row gap-4 items-center ml-2 justify-between w-64">
           <h2 class="font-sans font-semibold bg-base-300 p-2">
             {@title}
           </h2>

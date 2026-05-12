@@ -397,5 +397,8 @@ And **never** do this:
 - Do not create superfluous tests or tests that test the wrong thing.
 - When adding comments, keep them concise. Emphasize answering the "why" rather than the "what" - instead of "what", prefer self-documenting code. Comments describing a "what" should be rare and limited to instances where the language isn't expressive enough, or the situation is confusing and we need a quick explanation of what's going on.
 - Always run `mix precommit` before finishing up and clear up any problems with it (format, credo, test failures, or test coverage).
+- The app is always the source of truth: that is, a liveview never holds a piece of critical app state (like status of a resource): this gets handed to it via PubSub. There is always one source of truth: `Jack.MasterStatus`. Everything we get from liveviews must be handed to them via pubsub from here.
+- Never do twice what you could do once. If there is already some code that handles something similar, ASK and maybe it might be opened up for use for a new use case if necessary.
+- If you're unclear on how best to do something, it may be best to use the `question` tool to ask the developer the best way, before being committed to a particular path.
 
 <!-- usage-rules-end -->

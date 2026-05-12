@@ -115,6 +115,27 @@ defmodule Jack.MasterStatus do
     end
   end
 
+  @impl true
+  def handle_call({:stop_ripper_operation, kind}, _from, state) do
+    case Map.get(state.active_ripper_operations, kind) do
+      nil ->
+        {:reply, :ok, state}
+
+      %Operation{port: port} = operation ->
+        ProcessAPI.kill(port)
+
+        new_state =
+          put_in(
+            state,
+            [Access.key(:active_ripper_operations)],
+            Map.put(state.active_ripper_operations, kind, %{operation | status: :cancelled})
+          )
+
+        update_notify(new_state)
+        {:reply, :ok, new_state}
+    end
+  end
+
   def get_state do
     GenServer.call(__MODULE__, :get_state)
   end
@@ -137,6 +158,10 @@ defmodule Jack.MasterStatus do
 
   def stop_scan do
     GenServer.call(__MODULE__, :stop_scan)
+  end
+
+  def stop_ripper_operation(kind) do
+    GenServer.call(__MODULE__, {:stop_ripper_operation, kind})
   end
 
   defp update_notify(state) do

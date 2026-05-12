@@ -172,7 +172,7 @@
         segment_map: "55",
         output_filename: "Superman_t00.mkv",
         source_file: "00201.mpls",
-        size_bytes: 5767428096,
+        size_bytes: 5_767_428_096,
         duration: "0:58:58",
         name: "Superman",
         index: 0
@@ -518,7 +518,7 @@
         segment_map: "14",
         output_filename: "Superman_t01.mkv",
         source_file: "00800.mpls",
-        size_bytes: 70584127488,
+        size_bytes: 70_584_127_488,
         duration: "2:09:22",
         name: "Superman",
         index: 1
@@ -556,10 +556,11 @@
         description: "Superman - 34 chapter(s) , 586.0 MB",
         language_name: "English",
         language_code: "eng",
-        segment_map: "4,10,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52",
+        segment_map:
+          "4,10,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52",
         output_filename: "Superman_t02.mkv",
         source_file: "00055.mpls",
-        size_bytes: 614492160,
+        size_bytes: 614_492_160,
         duration: "0:05:40",
         name: "Superman",
         index: 2
@@ -725,7 +726,7 @@
         segment_map: "68",
         output_filename: "Superman_t03.mkv",
         source_file: "00068.m2ts",
-        size_bytes: 536352768,
+        size_bytes: 536_352_768,
         duration: "0:05:33",
         name: "Superman",
         index: 3
@@ -891,7 +892,7 @@
         segment_map: "67",
         output_filename: "Superman_t04.mkv",
         source_file: "00067.m2ts",
-        size_bytes: 638066688,
+        size_bytes: 638_066_688,
         duration: "0:06:34",
         name: "Superman",
         index: 4
@@ -1057,7 +1058,7 @@
         segment_map: "66",
         output_filename: "Superman_t05.mkv",
         source_file: "00066.m2ts",
-        size_bytes: 456701952,
+        size_bytes: 456_701_952,
         duration: "0:04:43",
         name: "Superman",
         index: 5
@@ -1223,7 +1224,7 @@
         segment_map: "65",
         output_filename: "Superman_t06.mkv",
         source_file: "00065.m2ts",
-        size_bytes: 594911232,
+        size_bytes: 594_911_232,
         duration: "0:06:07",
         name: "Superman",
         index: 6
@@ -1389,7 +1390,7 @@
         segment_map: "64",
         output_filename: "Superman_t07.mkv",
         source_file: "00064.m2ts",
-        size_bytes: 498345984,
+        size_bytes: 498_345_984,
         duration: "0:05:08",
         name: "Superman",
         index: 7
@@ -1555,7 +1556,7 @@
         segment_map: "63",
         output_filename: "Superman_t08.mkv",
         source_file: "00063.m2ts",
-        size_bytes: 561156096,
+        size_bytes: 561_156_096,
         duration: "0:05:48",
         name: "Superman",
         index: 8
@@ -1721,7 +1722,7 @@
         segment_map: "62",
         output_filename: "Superman_t09.mkv",
         source_file: "00062.m2ts",
-        size_bytes: 1026441216,
+        size_bytes: 1_026_441_216,
         duration: "0:10:31",
         name: "Superman",
         index: 9
@@ -1887,7 +1888,7 @@
         segment_map: "61",
         output_filename: "Superman_t10.mkv",
         source_file: "00061.m2ts",
-        size_bytes: 520273920,
+        size_bytes: 520_273_920,
         duration: "0:05:22",
         name: "Superman",
         index: 10
@@ -2053,7 +2054,7 @@
         segment_map: "59",
         output_filename: "Superman_t11.mkv",
         source_file: "00059.m2ts",
-        size_bytes: 527640576,
+        size_bytes: 527_640_576,
         duration: "0:05:26",
         name: "Superman",
         index: 11
@@ -2398,7 +2399,7 @@
         segment_map: "14",
         output_filename: "Superman_t12.mkv",
         source_file: "00014.m2ts",
-        size_bytes: 70584127488,
+        size_bytes: 70_584_127_488,
         duration: "2:09:22",
         name: "Superman",
         index: 12

@@ -88,7 +88,9 @@ defmodule JackWeb.DiscDetailLive do
         <% audio_streams = title.streams |> Enum.filter(&(&1.track_type == :audio)) %>
         <% subti_streams = title.streams |> Enum.filter(&(&1.track_type == :subtitles)) %>
         <h2 class="font-sans text-lg text-primary">
-          Title {idx} &bull; {title.attributes[:chapter_count] || 1} Chapters &bull; {title.attributes[:size_human]}
+          Title {idx} &bull; {title.attributes[:chapter_count] || 1} Chapters &bull; {title.attributes[
+            :size_human
+          ]}
         </h2>
         <div class="flex flex-col gap-1">
           <div class="flex flex-row gap-2 items-center">
@@ -334,6 +336,4 @@ defmodule JackWeb.DiscDetailLive do
   #     |> Enum.map(fn {_idx, count} -> count end)
   #     |> Enum.max(fn -> nil end)
   # end
-
-
 end
