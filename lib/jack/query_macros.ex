@@ -550,7 +550,8 @@ defmodule Jack.QueryMacros do
   # the :"::" is a casting operator, and the :. is the dot operator in Kernel.to_string
   defp unwrap_from_implied_to_string(
          {:"::", _, [{{:., _, [Kernel, :to_string]}, _, [value]}, _]}
-       ), do: value
+       ),
+       do: value
 
   defp unwrap_from_implied_to_string(value), do: value
 end

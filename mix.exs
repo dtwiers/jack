@@ -92,8 +92,7 @@ defmodule Jack.MixProject do
       {:oidcc_plug, "~> 0.3"},
       {:mox, "~> 1.0", only: :test},
       {:typed_struct, "~> 0.3.0"},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:mishka_chelekom, "~> 0.0.8", only: :dev}
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
   end
 

@@ -401,4 +401,52 @@ And **never** do this:
 - Never do twice what you could do once. If there is already some code that handles something similar, ASK and maybe it might be opened up for use for a new use case if necessary.
 - If you're unclear on how best to do something, it may be best to use the `question` tool to ask the developer the best way, before being committed to a particular path.
 
+### State Architecture (Single Source of Truth)
+
+`Jack.MasterStatus` is the **sole owner of all application state**. LiveViews **never** hold or mutate business state directly — they receive it via PubSub broadcasts.
+
+- `Jack.MasterStatus` is a named GenServer (`name: __MODULE__`) started in `application.ex`
+- It owns typed state: `ripper_state`, `active_ripper_operations`, `encoder_state`, `curation_state`
+- External processes (e.g. ripper parsers, coordinators) push state changes into MasterStatus via `GenServer.cast`
+- MasterStatus broadcasts updated state to all subscribers via `PubSub.broadcast`
+- LiveViews subscribe on mount and react via `handle_info(%MasterStatus{} = state, socket)`
+
+**When adding new state**, follow this exact pattern:
+
+1. Define the state shape in `MasterStatus`'s typedstruct (prefer `TypedStruct`; use `enforce: true` only when all fields are truly required)
+2. Add `handle_cast` clauses to accept the new state mutations
+3. Add public API functions (e.g. `def my_new_thing(args)`)
+4. Broadcast the updated state via the existing `update_notify/1` helper (which broadcasts on `"master_state"`)
+5. In LiveViews, `PubSub.subscribe(Jack.PubSub, "master_state")` in mount, then `handle_info(%MasterStatus{} = state, socket)`
+
+**Never create new GenServers or Agent processes** for state that should live in MasterStatus. Only create separate processes for self-contained lifecycle concerns (like individual ripper port processes).
+
+### Don't Duplicate Logic
+
+Before writing any new function or module:
+1. Search the codebase for existing implementations (grep for function names, types, concepts)
+2. If something exists but doesn't fit, consider generalizing it rather than duplicating
+3. When in doubt, use the `question` tool to ask whether refactoring existing code is preferred
+
+Signs you're duplicating: writing a GenServer that overlaps with `MasterStatus`, re-implementing parser logic that already exists in `Jack.Ripper.Parser`, adding liveview state tracking when `MasterStatus` already has the same data.
+
+### Code Organization & Modularity
+
+Modules exist to **manage complexity**. The goal is clear boundaries, not arbitrary line counts.
+
+- When a file grows large and there are **natural boundaries** (discrete responsibilities, distinct sub-components, separate concerns), split into multiple files
+- Example: `CoreComponents` was split from a single 600+ line file into individual `core/button.ex`, `core/badge.ex`, etc. — each with a single, focused component
+- However, don't split just for the sake of splitting. A single module containing related, tightly-coupled logic is fine.
+- Keep modules in `lib/jack/` for business logic and `lib/jack_web/` for web-layer code
+- UI components live in `lib/jack_web/components/`; core reusable components in `components/core/`
+
+### Communication Before Implementation
+
+For **any non-trivial change** (adding a feature, refactoring across modules, changing architecture):
+- **Describe your intent before writing code** — use the `question` tool or the `/plan` command to articulate what you'll do and get confirmation
+- Be clear about which files you'll touch, what patterns you'll follow, and how the change fits with existing architecture
+- This prevents write-first-think-later patterns that lead to dead code and duplicated logic
+
+The `/plan` command (in `.opencode/commands/plan.md`) is the recommended way to do this for larger tasks.
+
 <!-- usage-rules-end -->
