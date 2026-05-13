@@ -75,27 +75,9 @@ defmodule JackWeb.StatusBarLive do
     %{
       state: state,
       scan_status: scan_status,
-      scan_task:
-        case scan_status do
-          :not_started -> "Idle"
-          :in_progress -> progress.current_task
-          :success -> "Scan Complete!"
-          :cancelled -> "Cancelled"
-          :error -> "ERROR!"
-        end,
+      scan_task: scan_task_label(scan_status, progress),
       scan_current_progress: (progress.current_progress || 0.0) / (progress.max || 1.0) * 100.0,
-      scan_card_variant:
-        cond do
-          starting_scanning?(state, old_state) ->
-            :full
-
-          true ->
-            Map.get(
-              old_state,
-              :scan_card_variant,
-              if(scan_status == :in_progress, do: :full, else: :minimized)
-            )
-        end,
+      scan_card_variant: scan_card_variant(old_state, scan_status),
       info_operation: info_operation || %{},
       info_status: info_status,
       info_task: info_task(info_status, info_progress),
@@ -106,21 +88,44 @@ defmodule JackWeb.StatusBarLive do
         ),
       info_total_progress:
         normalize_progress(Map.get(info_progress, :total_progress), Map.get(info_progress, :max)),
-      info_card_variant:
-        cond do
-          starting_info_scan?(info_status, old_state) ->
-            :full
-
-          true ->
-            Map.get(
-              old_state,
-              :info_card_variant,
-              if(info_status == :in_progress, do: :full, else: :minimized)
-            )
-        end
+      info_card_variant: info_card_variant(old_state, info_status)
     }
     |> schedule_close_scanning_card(old_state)
     |> schedule_close_info_card(old_state)
+  end
+
+  defp scan_task_label(scan_status, progress) do
+    case scan_status do
+      :not_started -> "Idle"
+      :in_progress -> progress.current_task
+      :success -> "Scan Complete!"
+      :cancelled -> "Cancelled"
+      :error -> "ERROR!"
+    end
+  end
+
+  defp scan_card_variant(old_state, scan_status) do
+    if starting_scanning?(scan_status, old_state) do
+      :full
+    else
+      Map.get(
+        old_state,
+        :scan_card_variant,
+        if(scan_status == :in_progress, do: :full, else: :minimized)
+      )
+    end
+  end
+
+  defp info_card_variant(old_state, info_status) do
+    if starting_info_scan?(info_status, old_state) do
+      :full
+    else
+      Map.get(
+        old_state,
+        :info_card_variant,
+        if(info_status == :running, do: :full, else: :minimized)
+      )
+    end
   end
 
   defp schedule_close_scanning_card(%{scan_status: :success} = state, %{scan_status: old})
@@ -144,9 +149,7 @@ defmodule JackWeb.StatusBarLive do
 
   defp schedule_close_info_card(state, _), do: state
 
-  defp starting_scanning?(%{scan_status: :in_progress}, %{scan_status: old})
-       when old != :in_progress, do: true
-
+  defp starting_scanning?(:in_progress, %{scan_status: old}) when old != :in_progress, do: true
   defp starting_scanning?(_, _), do: false
 
   defp starting_info_scan?(:running, %{info_status: old}) when old != :running, do: true
@@ -155,8 +158,10 @@ defmodule JackWeb.StatusBarLive do
 
   defp info_drive(_ripper_state, nil), do: nil
 
+  alias Jack.Ripper.State, as: RipperState
+
   defp info_drive(ripper_state, info_operation) do
-    Jack.Ripper.State.get_drive_by_index(ripper_state, info_operation.drive_index)
+    RipperState.get_drive_by_index(ripper_state, info_operation.drive_index)
   end
 
   defp info_progress(nil), do: %{}

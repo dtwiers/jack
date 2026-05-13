@@ -1,4 +1,5 @@
 defmodule Jack.Ripper.State do
+  @moduledoc false
   defmodule Drive do
     @moduledoc false
 
@@ -170,7 +171,9 @@ defmodule Jack.Ripper.State do
     end
   end
 
+  alias Jack.Ripper.StateReducer
+
   def reduce(message, state, opts \\ []) do
-    Jack.Ripper.StateReducer.apply(message, state, opts)
+    StateReducer.apply(message, state, opts)
   end
 end

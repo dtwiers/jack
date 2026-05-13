@@ -3,9 +3,9 @@ defmodule Jack.QueryMacrosTest do
   import Jack.QueryMacros
   import Jack.AccountsFixtures
   import Jack.MediaFixtures
-  alias Jack.Repo
-  alias Jack.Media.Rip
   alias Ecto.Adapters.SQL
+  alias Jack.Media.Rip
+  alias Jack.Repo
 
   test "sql_date_tz/2 results in correct query" do
     [rip] = create_rips(1)

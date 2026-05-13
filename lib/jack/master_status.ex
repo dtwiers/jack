@@ -171,16 +171,15 @@ defmodule Jack.MasterStatus do
 
   defp ensure_drive_operation(ripper_state, drive_index, kind) do
     update_in(ripper_state, [Access.key(:system), Access.key(:drives, [])], fn drives ->
-      case Enum.find_index(drives, &(&1.index == drive_index)) do
-        nil ->
-          drives
-
-        index ->
-          List.update_at(drives, index, fn drive ->
-            %{drive | operation: operation_for_kind(kind)}
-          end)
-      end
+      update_drive_at_index(drives, drive_index, kind)
     end)
+  end
+
+  defp update_drive_at_index(drives, drive_index, kind) do
+    case Enum.find_index(drives, &(&1.index == drive_index)) do
+      nil -> drives
+      index -> List.update_at(drives, index, &%{&1 | operation: operation_for_kind(kind)})
+    end
   end
 
   defp operation_for_kind(:rip), do: %RipperState.RipOperation{progress: %RipperState.Progress{}}

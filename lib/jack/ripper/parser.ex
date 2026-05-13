@@ -5,6 +5,8 @@ defmodule Jack.Ripper.Parser do
 
   NimbleCSV.define(Jack.Ripper.CSVParser, separator: ",", escape: ~S["])
 
+  alias Jack.Ripper.CSVParser
+
   alias Jack.Ripper.Parser.Messages.{
     CurrentProgressTitle,
     DiscInfoOutputMessage,
@@ -31,7 +33,7 @@ defmodule Jack.Ripper.Parser do
         nil
 
       trimmed ->
-        case Jack.Ripper.CSVParser.parse_string(trimmed, skip_headers: false) do
+        case CSVParser.parse_string(trimmed, skip_headers: false) do
           [parts] -> parse_message(parts)
           _ -> nil
         end

@@ -5,8 +5,6 @@ defmodule JackWeb.DiscDetailLive do
 
   alias Jack.MasterStatus
   alias Jack.Ripper.Coordinator
-  alias Jack.Ripper.State.Disc
-  alias Jack.Ripper.State.Title
   alias Phoenix.PubSub
 
   @impl true
@@ -169,9 +167,8 @@ defmodule JackWeb.DiscDetailLive do
   defp video_dynamic_range_label(_), do: nil
 
   defp video_frame_rate_label(%{attributes: %{frame_rate: rate}}) when is_binary(rate) do
-    with {number, _} <- Float.parse(rate) do
-      "#{number} fps"
-    else
+    case Float.parse(rate) do
+      {number, _} -> "#{number} fps"
       :error -> nil
     end
   end
@@ -195,53 +192,6 @@ defmodule JackWeb.DiscDetailLive do
 
   defp subtitle_streams(assigns) do
     ~H"""
-    """
-  end
-
-  defp stream_info(%{stream: %{track_type: :video}} = assigns) do
-    ~H"""
-    <div class="">
-      {@stream.description}
-      <.badge>VIDEO</.badge>
-      <.badge>{@stream.attributes.aspect_ratio}</.badge>
-      <.badge>{@stream.attributes.resolution}</.badge>
-      <.badge>{@stream.attributes.frame_rate} FPS</.badge>
-      <.badge>{@stream.codec_name}</.badge>
-      <.badge>{@stream.language_name}</.badge>
-    </div>
-    """
-  end
-
-  defp stream_info(%{stream: %{track_type: :audio}} = assigns) do
-    ~H"""
-    <div class="">
-      {@stream.description}
-      <.badge>AUDIO</.badge>
-      <.badge>{@stream.attributes.bitrate}</.badge>
-      <.badge>{@stream.attributes.channel_layout}</.badge>
-      <.badge>{@stream.attributes.sample_rate / 1000} kHz</.badge>
-      <.badge>{@stream.codec_description}</.badge>
-    </div>
-    """
-  end
-
-  defp stream_info(%{stream: %{track_type: :subtitles}} = assigns) do
-    ~H"""
-    <div class="">
-      {@stream.description}
-      <.badge>SUBTITLES</.badge>
-      <.badge :if={@stream.attributes[:forced_track_flag] != ""}>DEFAULT FORCED</.badge>
-    </div>
-    """
-  end
-
-  # older code that I haven't changed yet. I just don't want the whole page to crash
-  # if there is some other kind of track
-  defp stream_info(assigns) do
-    ~H"""
-    <details class="collapse bg-base-100 border-base-300 border">
-      <summary class="collapse-title font-semibold">{@stream.description}</summary>
-    </details>
     """
   end
 
@@ -296,44 +246,4 @@ defmodule JackWeb.DiscDetailLive do
     # stray task creation messages
     {:noreply, socket}
   end
-
-  defp format_size(nil), do: "-"
-
-  defp format_size(bytes) when bytes < 1_048_576, do: "#{div(bytes, 1024)} KB"
-
-  defp format_size(bytes) when bytes < 1_073_741_824,
-    do: "#{Float.round(bytes / 1_048_576, 1)} MB"
-
-  defp format_size(bytes), do: "#{Float.round(bytes / 1_073_741_824, 1)} GB"
-
-  # future feature: rating system for titles
-  # defp rate_titles(%Disc{} = disc) do
-  #   resolutions_by_title_idx =
-  #     disc.titles
-  #     |> Enum.flat_map(fn title ->
-  #       Title.get_resolutions(title)
-  #       |> Enum.map(fn {resx, resy} ->
-  #         {title.index, resx, resy}
-  #       end)
-  #     end)
-  #
-  #   max_res =
-  #     resolutions_by_title_idx
-  #     |> Enum.map(fn {_id, resx, resy} -> resx * resy end)
-  #     |> Enum.max(fn -> nil end)
-  #
-  #   subtitle_count_by_title_idx =
-  #     disc.titles
-  #     |> Enum.map(fn title ->
-  #       {title.index,
-  #        title.streams
-  #        |> Enum.filter(fn stream -> stream.track_type == :subtitles end)
-  #        |> Enum.count()}
-  #     end)
-  #
-  #   max_subtitle_count =
-  #     subtitle_count_by_title_idx
-  #     |> Enum.map(fn {_idx, count} -> count end)
-  #     |> Enum.max(fn -> nil end)
-  # end
 end

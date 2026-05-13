@@ -9,7 +9,6 @@ defmodule JackWeb.RipJobsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
-      RipManager.subscribe()
       Media.subscribe_rips(socket.assigns.current_scope)
     end
 
@@ -154,8 +153,9 @@ defmodule JackWeb.RipJobsLive do
                     </.link>
                     <.button
                       id={"rip-job-delete-#{job.id}"}
-                      variant="danger"
-                      size="sm"
+                      variant={:outline}
+                      color={:error}
+                      size={:sm}
                       phx-click="show_delete_modal"
                       phx-value-rip-id={job.id}
                     >
@@ -317,36 +317,9 @@ defmodule JackWeb.RipJobsLive do
 
   defp fetch_jobs(scope) do
     rips = scope |> Media.list_rips()
-    active_jobs = RipManager.get_jobs()
-
-    job_by_rip_id =
-      Enum.flat_map(active_jobs, fn job ->
-        Enum.map(job.titles, fn title_idx ->
-          {job.rip_map[title_idx], job}
-        end)
-      end)
-      |> Map.new()
 
     Enum.map(rips, fn rip ->
-      rip =
-        Map.put(rip, :file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
-
-      case Map.get(job_by_rip_id, rip.id) do
-        nil ->
-          rip
-
-        job ->
-          Map.merge(
-            rip,
-            Map.take(job, [
-              :status,
-              :title_progress,
-              :total_progress,
-              :current_title,
-              :current_item_name
-            ])
-          )
-      end
+      Map.put(rip, :file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
     end)
   end
 

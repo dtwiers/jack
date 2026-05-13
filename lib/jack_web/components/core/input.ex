@@ -4,6 +4,7 @@ defmodule JackWeb.Core.Input do
   use Phoenix.Component
   import JackWeb.Core.Icon
   alias JackWeb.Core.Utils
+  alias Phoenix.HTML.Form
 
   @doc """
   Renders an input with label and error messages.

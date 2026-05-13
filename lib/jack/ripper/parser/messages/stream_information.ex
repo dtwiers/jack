@@ -127,7 +127,10 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         opts
       ) do
     drive_index = opts[:drive_index] || raise "drive_index required for StreamInformation"
+    apply_attribute(state, drive_index, title_index, stream_index, id, code, value)
+  end
 
+  defp apply_attribute(state, drive_index, title_index, stream_index, id, code, value) do
     case @stream_attributes[id] do
       nil ->
         update_stream_attributes(state, drive_index, title_index, stream_index, id, value)
@@ -156,61 +159,19 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         update_stream_field(state, drive_index, title_index, stream_index, field, value)
 
       :bitrate ->
-        update_stream_attributes(
-          state,
-          drive_index,
-          title_index,
-          stream_index,
-          :bitrate,
-          value
-        )
+        update_stream_attributes(state, drive_index, title_index, stream_index, :bitrate, value)
 
-      :channel_count ->
+      field when field in [:channel_count, :sample_rate, :bit_depth] ->
         update_stream_attributes(
           state,
           drive_index,
           title_index,
           stream_index,
-          :channel_count,
+          field,
           String.to_integer(value)
         )
 
-      :sample_rate ->
-        update_stream_attributes(
-          state,
-          drive_index,
-          title_index,
-          stream_index,
-          :sample_rate,
-          String.to_integer(value)
-        )
-
-      :bit_depth ->
-        update_stream_attributes(
-          state,
-          drive_index,
-          title_index,
-          stream_index,
-          :bit_depth,
-          String.to_integer(value)
-        )
-
-      field
-      when field in [
-             :channel_layout,
-             :bitrate_mode,
-             :resolution,
-             :aspect_ratio,
-             :frame_rate,
-             :default_track_flag,
-             :forced_track_flag,
-             :default_track,
-             :channel_layout_alt,
-             :conversion_note
-           ] ->
-        update_stream_attributes(state, drive_index, title_index, stream_index, field, value)
-
-      field when field in [:info_html, :sequence_number] ->
+      field ->
         update_stream_attributes(state, drive_index, title_index, stream_index, field, value)
     end
   end

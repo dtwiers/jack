@@ -46,8 +46,9 @@ defmodule JackWeb.RipDetailLive do
                 </.link>
                 <.button
                   id="rip-detail-delete"
-                  variant="danger"
-                  size="sm"
+                  variant={:outline}
+                  color={:error}
+                  size={:sm}
                   phx-click="show_delete_modal"
                 >
                   <.icon name="hero-trash" class="size-4" /> Delete

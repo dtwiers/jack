@@ -546,7 +546,8 @@ defmodule Jack.QueryMacros do
   defp to_concat_list({:<<>>, _, args}), do: Enum.map(args, &unwrap_from_implied_to_string/1)
   defp to_concat_list(item), do: [item]
 
-  # unwraps an implicit call to Kernel.to_string that happens when you interpolate a string. We just want the chunk you put in, not the to_string.
+  # unwraps an implicit call to Kernel.to_string that happens when you
+  # interpolate a string. We just want the chunk you put in, not the to_string.
   # the :"::" is a casting operator, and the :. is the dot operator in Kernel.to_string
   defp unwrap_from_implied_to_string(
          {:"::", _, [{{:., _, [Kernel, :to_string]}, _, [value]}, _]}

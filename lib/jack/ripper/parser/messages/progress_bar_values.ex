@@ -100,13 +100,15 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.ProgressBarVa
 
   defp update_drive_progress(state, drive_index, update_fun) do
     update_in(state, [Access.key(:system), Access.key(:drives, [])], fn drives ->
-      Enum.map(drives, fn drive ->
-        if drive.index == drive_index do
-          put_in(drive.operation.progress, update_fun.(drive.operation.progress))
-        else
-          drive
-        end
-      end)
+      Enum.map(drives, &update_single_drive(&1, drive_index, update_fun))
     end)
+  end
+
+  defp update_single_drive(drive, drive_index, update_fun) do
+    if drive.index == drive_index do
+      put_in(drive.operation.progress, update_fun.(drive.operation.progress))
+    else
+      drive
+    end
   end
 end

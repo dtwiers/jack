@@ -24,7 +24,7 @@ defmodule JackWeb.UserLive.Settings do
           autocomplete="username"
           required
         />
-        <.button variant="primary" phx-disable-with="Changing...">Change Email</.button>
+        <.button color={:primary} phx-disable-with="Changing...">Change Email</.button>
       </.form>
 
       <div class="divider" />

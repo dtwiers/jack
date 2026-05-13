@@ -4,7 +4,7 @@ defmodule JackWeb.CoreComponentsTest do
   import Phoenix.Component
   import Phoenix.LiveViewTest
 
-  alias JackWeb.CoreComponents
+  alias JackWeb.Core.Badge
 
   describe "badge/1" do
     test "renders semantic badge variants and inverse styling", %{conn: conn} do
@@ -13,10 +13,10 @@ defmodule JackWeb.CoreComponentsTest do
       html =
         rendered_to_string(~H"""
         <div>
-          <CoreComponents.badge variant={:success}>Completed</CoreComponents.badge>
-          <CoreComponents.badge variant={:primary} inverse size={:md} icon="hero-sparkles">
+          <Badge.badge variant={:success}>Completed</Badge.badge>
+          <Badge.badge variant={:primary} inverse size={:md} icon="hero-sparkles">
             HDR
-          </CoreComponents.badge>
+          </Badge.badge>
         </div>
         """)
 

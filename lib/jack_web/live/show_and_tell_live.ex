@@ -4,7 +4,7 @@ defmodule JackWeb.ShowAndTellLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.card>
         <:title>
           <h2>Progress</h2>
@@ -41,7 +41,6 @@ defmodule JackWeb.ShowAndTellLive do
                     variant={variant}
                     color={color}
                     size={size}
-                    name={"<.spinner variant={#{inspect(variant)}} color={#{inspect(color)}} size={#{inspect(size)}}"}
                   />
                 </div>
               </div>

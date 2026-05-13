@@ -32,12 +32,13 @@ defmodule JackWeb.Components.DeleteRipModal do
           </div>
 
           <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <.button type="button" variant="ghost" phx-click="close" phx-target={@myself}>
+            <.button type="button" variant={:ghost} phx-click="close" phx-target={@myself}>
               Cancel
             </.button>
             <.button
               id="confirm-delete-rip"
-              variant="danger"
+              variant={:outline}
+              color={:error}
               phx-click="confirm_delete"
               phx-value-rip-id={@rip_id}
               phx-target={@myself}
