@@ -440,6 +440,33 @@ Modules exist to **manage complexity**. The goal is clear boundaries, not arbitr
 - Keep modules in `lib/jack/` for business logic and `lib/jack_web/` for web-layer code
 - UI components live in `lib/jack_web/components/`; core reusable components in `components/core/`
 
+### Component Design Guidelines
+
+Components are organized into two tiers: **core** (`lib/jack_web/components/core/`) for generic, reusable primitives and the parent `components/` directory for app-specific composed components.
+
+#### Core Components
+
+- **One reusable function component per file** in `core/` — each file exports a single public component (e.g. `core/button.ex` → `JackWeb.Core.Button.button/1`)
+- **Core assumes nothing** about application context — save for general app styling (daisyUI, Tailwind). Core components must not couple to business logic, data structures, or routes.
+- **Prefer function components** — `use Phoenix.Component` and `def button(assigns)`. LiveComponents are a leaky abstraction; escalate only with a strong, specific reason. **Ask before using LiveComponents** so I can weigh in.
+- **LiveView vs LiveComponent**: If you're considering a LiveView, also consider whether a LiveComponent would suffice. LiveComponents are more resource-heavy but arguably a cleaner abstraction. **Ask me here too** — it's not a clear-cut decision.
+
+#### Attributes
+
+- **Discrete values → atoms**: If an attribute has a few known values, use `:atom` type with `values: [...atoms]`. Never use strings for enumerated choices.
+- **`variant` + `color` pattern**: Themable core components should accept `variant` (shape/style treatment) and `color` (semantic color). Both are atoms, correspond to daisyUI conventions, and must be named consistently across all components. See existing components for the canonical list:
+  - Colors: `~w(primary secondary accent neutral info success warning error)a`
+  - Colors (wider, no accent): `~w(primary secondary neutral info success warning error)a`
+  - Variant: depends on the component — check what daisyUI supports for that element
+- **`size` attribute**: Use atoms: `~w(xs sm md lg xl)a`. Default to `:md`.
+- **HTML semantics**: If the component maps 1:1 to an HTML element (e.g. `<progress>`, `<button>`), render that exact element and keep its native attributes. Use `<span>` or `<div>` only when there's no native HTML equivalent (e.g. spinner, badge).
+
+#### When Not to Put Something in Core
+
+- If it depends on application data structures, model types, schemas, or routes
+- If it embeds business logic or is specific to one feature/page
+- If it's a one-off composition — keep it in the parent `components/` directory or co-located in the LiveView
+
 ### Communication Before Implementation
 
 For **any non-trivial change** (adding a feature, refactoring across modules, changing architecture):

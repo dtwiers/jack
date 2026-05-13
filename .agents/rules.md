@@ -40,6 +40,15 @@ Use `TypedStruct` for state-carrying structs. Use `enforce: true` only when all 
 
 External processes push state changes into MasterStatus via `GenServer.cast`. MasterStatus broadcasts via `PubSub.broadcast` on `"master_state"`. LiveViews react via `handle_info(%MasterStatus{} = state, socket)`. This is the **only** data flow from business logic to the UI.
 
+## Component Design
+
+- Core components (`components/core/`) are generic, reusable, and assume nothing about app context
+- One component per file in core/
+- Use atoms for enumerated attribute values (variant, color, size)
+- Themable components use `variant` + `color` atom attributes matching daisyUI conventions
+- Prefer `<button>`, `<progress>`, etc. over `<div>` when the component maps to a native element
+- Prefer function components over LiveComponents; ask before escalating
+
 ## OpenCode-Specific
 
 The AGENTS.md file contains detailed Phoenix, Ecto, and LiveView guidelines. Read it before making any Elixir-focused changes.
