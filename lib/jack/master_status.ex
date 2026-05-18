@@ -81,8 +81,13 @@ defmodule Jack.MasterStatus do
 
   @impl true
   def handle_cast({:complete_ripper_operation, kind}, state) do
-    {:noreply,
-     %{state | active_ripper_operations: Map.delete(state.active_ripper_operations, kind)}}
+    new_state = %{
+      state
+      | active_ripper_operations: Map.delete(state.active_ripper_operations, kind)
+    }
+
+    update_notify(new_state)
+    {:noreply, new_state}
   end
 
   @impl true

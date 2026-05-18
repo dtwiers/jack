@@ -129,6 +129,15 @@ defmodule JackWeb.StatusBarLive do
     end
   end
 
+  defp drive_subtext(:scanning, scan_progress, _info_progress, _pct) do
+    if is_binary(scan_progress.current_task) and
+         String.length(scan_progress.current_task) > 0 do
+      scan_progress.current_task
+    else
+      "Drive Scan"
+    end
+  end
+
   defp drive_subtext(:disc_scanning, _scan_progress, info_progress, pct) when is_float(pct) do
     task = Map.get(info_progress, :current_task)
 
@@ -136,6 +145,16 @@ defmodule JackWeb.StatusBarLive do
       task
     else
       "Disc Scan · #{format_pct(pct)}%"
+    end
+  end
+
+  defp drive_subtext(:disc_scanning, _scan_progress, info_progress, _pct) do
+    task = Map.get(info_progress, :current_task)
+
+    if is_binary(task) and String.length(task) > 0 do
+      task
+    else
+      "Disc Scan"
     end
   end
 

@@ -26,7 +26,7 @@ defmodule Jack.Ripper.Process do
 
   @impl true
   def kill(port) do
-    Port.close(port)
+    if Port.info(port), do: Port.close(port)
     :ok
   end
 
