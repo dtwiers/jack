@@ -1,0 +1,2 @@
+*.ex text diff=elixir eol=lf
+*.exs text diff=elixir eol=lf
