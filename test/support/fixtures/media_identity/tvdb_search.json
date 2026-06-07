@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "id": 1234,
+      "tvdb_id": "1234",
+      "name": "The Matrix",
+      "slug": "the-matrix",
+      "type": "series",
+      "year": "1999",
+      "overview": "A computer hacker learns about the true nature of reality.",
+      "image": "https://artworks.thetvdb.com/banners/posters/1234.jpg",
+      "score": 8.5,
+      "firstAired": "1999-03-31",
+      "country": "us"
+    },
+    {
+      "id": 5678,
+      "tvdb_id": "5678",
+      "name": "The Matrix Reloaded",
+      "slug": "the-matrix-reloaded",
+      "type": "movie",
+      "year": "2003",
+      "overview": "Neo and the rebel leaders estimate that they have 72 hours until 250,000 probes discover Zion.",
+      "image": "https://artworks.thetvdb.com/banners/posters/5678.jpg",
+      "score": 7.5,
+      "firstAired": "2003-05-15",
+      "country": "us"
+    }
+  ],
+  "status": 200
+}

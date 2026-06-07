@@ -96,6 +96,42 @@ defmodule Jack.MediaTest do
       assert Enum.map(rips, & &1.title_index) == [0, 1]
     end
 
+    test "create_rip_from_disc_title/4 creates a pending rip from a scanned title" do
+      scope = user_scope_fixture()
+
+      title = %Jack.Ripper.State.Title{
+        index: 2,
+        name: "Main Feature",
+        output_filename: "MyDisc_title02.mkv"
+      }
+
+      assert {:ok, rip} = Media.create_rip_from_disc_title(scope, "MyDisc", 1, title)
+      assert rip.disc_name == "MyDisc"
+      assert rip.title_name == "Main Feature"
+      assert rip.title_index == 2
+      assert rip.drive_index == 1
+      assert rip.output_path == "MyDisc_title02.mkv"
+      assert rip.status == :pending
+    end
+
+    test "create_rip_from_disc_title/4 generates default output path when missing" do
+      scope = user_scope_fixture()
+
+      title = %Jack.Ripper.State.Title{
+        index: 0,
+        name: "Bonus Feature"
+      }
+
+      assert {:ok, rip} = Media.create_rip_from_disc_title(scope, "OtherDisc", 0, title)
+      assert rip.disc_name == "OtherDisc"
+      assert rip.title_name == "Bonus Feature"
+      assert rip.title_index == 0
+      assert rip.drive_index == 0
+      assert rip.output_path =~ "OtherDisc"
+      assert rip.output_path =~ "title_0"
+      assert rip.status == :pending
+    end
+
     test "update_rip/3 with valid data updates the rip" do
       scope = user_scope_fixture()
       rip = rip_fixture(scope)
@@ -211,6 +247,91 @@ defmodule Jack.MediaTest do
 
       assert deleted_rip.id == rip.id
       assert_raise Ecto.NoResultsError, fn -> Media.get_rip!(scope, rip.id) end
+    end
+
+    test "lock_rip_identity/3 stores source/id/media_kind/metadata/locked_at" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+
+      assert {:ok, updated} =
+               Media.lock_rip_identity(scope, rip, %{
+                 source: :imdb,
+                 source_id: "tt1234567",
+                 media_kind: :movie,
+                 metadata: %{title: "Test Movie", year: 2024}
+               })
+
+      assert updated.identity_source == :imdb
+      assert updated.identity_source_id == "tt1234567"
+      assert updated.identity_media_kind == :movie
+      assert updated.identity_metadata == %{title: "Test Movie", year: 2024}
+      assert %DateTime{} = updated.identity_locked_at
+    end
+
+    test "lock_rip_identity/3 broadcasts updated rip" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+      Media.subscribe_rips(scope)
+
+      assert {:ok, _updated} =
+               Media.lock_rip_identity(scope, rip, %{
+                 source: :imdb,
+                 source_id: "tt7654321",
+                 media_kind: :movie,
+                 metadata: %{}
+               })
+
+      assert_receive {:updated, %Jack.Media.Rip{} = updated}
+      assert updated.id == rip.id
+      assert updated.identity_source_id == "tt7654321"
+    end
+
+    test "lock_rip_identity/3 raises for wrong user scope" do
+      scope = user_scope_fixture()
+      other_scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+
+      assert_raise MatchError, fn ->
+        Media.lock_rip_identity(other_scope, rip, %{
+          source: :imdb,
+          source_id: "tt1234567",
+          media_kind: :movie,
+          metadata: %{}
+        })
+      end
+    end
+
+    test "lock_rip_identity/3 validates source ID formats" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+
+      assert {:error, changeset} =
+               Media.lock_rip_identity(scope, rip, %{
+                 source: :imdb,
+                 source_id: "invalid",
+                 media_kind: :movie,
+                 metadata: %{}
+               })
+
+      assert "has invalid format" in errors_on(changeset).identity_source_id
+
+      assert {:error, changeset} =
+               Media.lock_rip_identity(scope, rip, %{
+                 source: :tmdb,
+                 source_id: "abc",
+                 media_kind: :movie,
+                 metadata: %{}
+               })
+
+      assert "has invalid format" in errors_on(changeset).identity_source_id
+
+      assert {:ok, _} =
+               Media.lock_rip_identity(scope, rip, %{
+                 source: :tmdb,
+                 source_id: "12345",
+                 media_kind: :movie,
+                 metadata: %{}
+               })
     end
   end
 end

@@ -2,6 +2,9 @@ defmodule Jack.Media.Rip do
   use Ecto.Schema
   import Ecto.Changeset
 
+  @identity_sources [:imdb, :tmdb, :tvdb]
+  @identity_media_kinds [:movie, :series, :episode, :season, :special, :extra]
+
   schema "rips" do
     field :disc_name, :string
     field :title_name, :string
@@ -19,6 +22,11 @@ defmodule Jack.Media.Rip do
     field :bit_depth, :integer
     field :hdr, :boolean, default: false
     field :resolution, :string
+    field :identity_source, Ecto.Enum, values: @identity_sources
+    field :identity_media_kind, Ecto.Enum, values: @identity_media_kinds
+    field :identity_source_id, :string
+    field :identity_metadata, :map, default: %{}
+    field :identity_locked_at, :utc_datetime
     field :user_id, :id
 
     timestamps(type: :utc_datetime)
@@ -47,5 +55,36 @@ defmodule Jack.Media.Rip do
     ])
     |> validate_required([:disc_name, :output_path, :status, :drive_index, :title_index])
     |> put_change(:user_id, user_scope.user.id)
+  end
+
+  def identity_changeset(rip, attrs) do
+    rip
+    |> cast(attrs, [
+      :identity_source,
+      :identity_source_id,
+      :identity_media_kind,
+      :identity_metadata,
+      :identity_locked_at
+    ])
+    |> validate_required([:identity_source, :identity_source_id, :identity_media_kind])
+    |> validate_identity_source_id()
+  end
+
+  defp validate_identity_source_id(changeset) do
+    source = get_field(changeset, :identity_source)
+
+    case source do
+      :imdb ->
+        validate_format(changeset, :identity_source_id, ~r/^tt\d+$/)
+
+      :tmdb ->
+        validate_format(changeset, :identity_source_id, ~r/^\d+$/)
+
+      :tvdb ->
+        validate_format(changeset, :identity_source_id, ~r/^\d+$/)
+
+      _ ->
+        changeset
+    end
   end
 end

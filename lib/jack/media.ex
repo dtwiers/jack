@@ -122,6 +122,35 @@ defmodule Jack.Media do
   end
 
   @doc """
+  Locks a rip's identity by source, source_id, and media_kind.
+
+  ## Examples
+
+      iex> lock_rip_identity(scope, rip, %{source: :imdb, source_id: "tt1234567", media_kind: :movie, metadata: %{}})
+      {:ok, %Rip{}}
+
+  """
+  def lock_rip_identity(%Scope{} = scope, %Rip{} = rip, attrs) do
+    true = rip.user_id == scope.user.id
+
+    identity_attrs = %{
+      identity_source: attrs.source,
+      identity_source_id: attrs.source_id,
+      identity_media_kind: attrs.media_kind,
+      identity_metadata: attrs.metadata || %{},
+      identity_locked_at: DateTime.utc_now(:second)
+    }
+
+    with {:ok, rip = %Rip{}} <-
+           rip
+           |> Rip.identity_changeset(identity_attrs)
+           |> Repo.update() do
+      broadcast_rip(scope, {:updated, rip})
+      {:ok, rip}
+    end
+  end
+
+  @doc """
   Deletes a rip.
 
   ## Examples
@@ -156,6 +185,33 @@ defmodule Jack.Media do
     true = rip.user_id == scope.user.id
 
     Rip.changeset(rip, attrs, scope)
+  end
+
+  @doc """
+  Creates a pending rip from a disc scan title struct.
+
+  Builds attrs from the disc name, drive index, and Ripper `Title` struct,
+  falling back to a timestamp-based path when no `output_filename` is present.
+  """
+  def create_rip_from_disc_title(%Scope{} = scope, disc_name, drive_index, title) do
+    output_path = title.output_filename || default_rip_output_path(disc_name, title.index)
+
+    create_rip(scope, %{
+      disc_name: disc_name,
+      title_name: title.name,
+      title_index: title.index,
+      drive_index: drive_index,
+      output_path: output_path,
+      status: :pending,
+      titles: %{}
+    })
+  end
+
+  defp default_rip_output_path(disc_name, title_index) do
+    now = DateTime.utc_now()
+    date_part = Date.to_string(now)
+    time_part = Time.to_string(now) |> String.slice(0, 8) |> String.replace(":", "-")
+    "#{date_part}_#{time_part}_#{disc_name}_title_#{title_index}"
   end
 
   @doc """

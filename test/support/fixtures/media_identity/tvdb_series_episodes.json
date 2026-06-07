@@ -1,0 +1,25 @@
+{
+  "data": {
+    "episodes": [
+      {
+        "id": 1001,
+        "name": "Pilot",
+        "number": 1,
+        "seasonNumber": 1,
+        "firstAired": "1999-03-31",
+        "overview": "A computer hacker is contacted by rebels.",
+        "image": "https://artworks.thetvdb.com/banners/episodes/1234/1001.jpg"
+      },
+      {
+        "id": 1002,
+        "name": "The Descent",
+        "number": 2,
+        "seasonNumber": 1,
+        "firstAired": "1999-04-07",
+        "overview": "Neo begins his training.",
+        "image": "https://artworks.thetvdb.com/banners/episodes/1234/1002.jpg"
+      }
+    ]
+  },
+  "status": 200
+}

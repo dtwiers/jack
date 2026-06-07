@@ -2,6 +2,7 @@ defmodule JackWeb.UserLive.SettingsTest do
   use JackWeb.ConnCase, async: true
 
   alias Jack.Accounts
+  alias Jack.MediaIdentity.ProviderKeys
   import Phoenix.LiveViewTest
   import Jack.AccountsFixtures
 
@@ -157,6 +158,33 @@ defmodule JackWeb.UserLive.SettingsTest do
       assert result =~ "Save Password"
       assert result =~ "should be at least 12 character(s)"
       assert result =~ "does not match password"
+    end
+  end
+
+  describe "media identity API keys form" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      %{conn: log_in_user(conn, user)}
+    end
+
+    test "updates global media identity API keys", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings")
+
+      result =
+        lv
+        |> form("#media_identity_api_keys_form", %{
+          "api_keys" => %{
+            "omdb" => "omdb-db-key",
+            "tmdb" => "tmdb-db-key",
+            "tvdb" => "tvdb-db-key"
+          }
+        })
+        |> render_submit()
+
+      assert result =~ "API keys updated"
+      assert ProviderKeys.api_key(:omdb) == "omdb-db-key"
+      assert ProviderKeys.api_key(:tmdb) == "tmdb-db-key"
+      assert ProviderKeys.api_key(:tvdb) == "tvdb-db-key"
     end
   end
 

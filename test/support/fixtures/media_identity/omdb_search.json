@@ -1,0 +1,27 @@
+{
+  "Search": [
+    {
+      "Title": "The Matrix",
+      "Year": "1999",
+      "imdbID": "tt0133093",
+      "Type": "movie",
+      "Poster": "https://m.media-amazon.com/images/M/MV5BNzQzOTk3OTAtNDQ0Zi00ZTVkLWI0MTEtMDllZjNkYzNjNTc4L2ltYWdlXkEyXkFqcGdeQXVyNjU0OTQ0OTY@._V1_SX300.jpg"
+    },
+    {
+      "Title": "The Matrix Reloaded",
+      "Year": "2003",
+      "imdbID": "tt0234215",
+      "Type": "movie",
+      "Poster": "https://m.media-amazon.com/images/M/MV5BODE0MzcxZTUtYzkwNS00ZmI3LWIyOTEtN2VkYjRmMzQzZDQxL2ltYWdlXkEyXkFqcGdeQXVyNjU0OTQ0OTY@._V1_SX300.jpg"
+    },
+    {
+      "Title": "The Matrix Revolutions",
+      "Year": "2003",
+      "imdbID": "tt0242653",
+      "Type": "movie",
+      "Poster": "https://m.media-amazon.com/images/M/MV5BNzQzOTk3OTAtNDQ0Zi00ZTVkLWI0MTEtMDllZjNkYzNjNTc4L2ltYWdlXkEyXkFqcGdeQXVyNjU0OTQ0OTY@._V1_SX300.jpg"
+    }
+  ],
+  "totalResults": "3",
+  "Response": "True"
+}

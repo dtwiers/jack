@@ -4,6 +4,7 @@ defmodule JackWeb.DiscDetailLive do
   use JackWeb.CoreComponents
 
   alias Jack.MasterStatus
+  alias Jack.Media
   alias Jack.Ripper.Coordinator
   alias Phoenix.PubSub
 
@@ -11,19 +12,20 @@ defmodule JackWeb.DiscDetailLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <div class="space-y-6"></div>
-      <.card sticky level={3} class="z-50 shadow-md">
-        <div class="flex flex-row justify-between mb-4">
-          <div class="flex flex-col">
-            <h3 class="font-sans text-base-content/70 text-sm">Disc</h3>
-            <h2 class="font-sans font-semibold text-lg leading-none">{@disc.name}</h2>
+      <div :if={@disc} class="space-y-6">
+        <.card sticky level={3} class="z-50 shadow-md">
+          <div class="flex flex-row justify-between mb-4">
+            <div class="flex flex-col">
+              <h3 class="font-sans text-base-content/70 text-sm">Disc</h3>
+              <h2 class="font-sans font-semibold text-lg leading-none">{@disc.name}</h2>
+            </div>
+            <div class="flex flex-row gap-2">
+              <.disc_badge disc_type={@disc.disc_type} />
+            </div>
           </div>
-          <div class="flex flex-row gap-2">
-            <.disc_badge disc_type={@disc.disc_type} />
-          </div>
-        </div>
-      </.card>
-      <.titles_list titles={@disc.titles} />
+        </.card>
+        <.titles_list titles={@disc.titles} />
+      </div>
     </Layouts.app>
     """
   end
@@ -107,7 +109,15 @@ defmodule JackWeb.DiscDetailLive do
           <.button variant={:ghost} color={:neutral} icon="hero-information-circle">
             More Info
           </.button>
-          <.button variant={:default} color={:primary} icon_right="hero-chevron-right">Rip</.button>
+          <.button
+            variant={:default}
+            color={:primary}
+            icon_right="hero-chevron-right"
+            phx-click="create_rip_job"
+            phx-value-title-index={idx}
+          >
+            Rip
+          </.button>
         </div>
       </.card>
     </div>
@@ -201,24 +211,60 @@ defmodule JackWeb.DiscDetailLive do
     state = MasterStatus.get_state()
 
     drive_index = String.to_integer(drive_index_str)
+    disc = get_disc(state, drive_index)
 
-    {:ok,
-     socket
-     |> assign(
-       state: state,
-       scanning_ref: nil,
-       drive_index: drive_index,
-       disc: get_disc(state, drive_index)
-     )}
+    if is_nil(disc) do
+      {:ok,
+       socket
+       |> put_flash(:error, "Disc not found")
+       |> push_navigate(to: ~p"/ripper")}
+    else
+      {:ok,
+       socket
+       |> assign(
+         state: state,
+         scanning_ref: nil,
+         drive_index: drive_index,
+         disc: disc
+       )}
+    end
   end
 
   defp get_disc(state, drive_index) do
-    state.ripper_state.system.drives
-    |> Enum.find(&(&1.index == drive_index))
-    |> then(fn
-      nil -> %{name: "Unknown Disc", titles: %{}}
+    case Enum.find(state.ripper_state.system.drives || [], &(&1.index == drive_index)) do
+      nil -> nil
       drive -> drive.disc
-    end)
+    end
+  end
+
+  @impl true
+  def handle_event("create_rip_job", %{"title-index" => title_index_str}, socket) do
+    title_index = String.to_integer(title_index_str)
+    disc = socket.assigns.disc
+    title = Map.get(disc.titles, title_index)
+
+    if title do
+      case Media.create_rip_from_disc_title(
+             socket.assigns.current_scope,
+             disc.name,
+             socket.assigns.drive_index,
+             title
+           ) do
+        {:ok, rip} ->
+          {:noreply,
+           socket
+           |> push_navigate(to: ~p"/ripper/identify?type=new_rip&id=#{rip.id}")}
+
+        {:error, _changeset} ->
+          {:noreply,
+           socket
+           |> put_flash(:error, "Could not create rip job")}
+      end
+    else
+      {:noreply,
+       socket
+       |> put_flash(:error, "Title not found")}
+    end
   end
 
   @impl true
@@ -231,9 +277,18 @@ defmodule JackWeb.DiscDetailLive do
 
   @impl true
   def handle_info(%MasterStatus{} = state, socket) do
-    {:noreply,
-     socket
-     |> assign(state: state, disc: get_disc(state, socket.assigns.drive_index))}
+    disc = get_disc(state, socket.assigns.drive_index)
+
+    socket =
+      if is_nil(disc) do
+        socket
+        |> put_flash(:error, "Disc no longer available")
+        |> push_navigate(to: ~p"/ripper")
+      else
+        assign(socket, state: state, disc: disc)
+      end
+
+    {:noreply, socket}
   end
 
   def handle_info({:DOWN, _ref, :process, _pid, _exit_status}, socket) do

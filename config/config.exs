@@ -74,6 +74,12 @@ config :tailwind,
     cd: Path.expand("..", __DIR__)
   ]
 
+config :jack, :media_identity_providers, [
+  Jack.MediaIdentity.Providers.Omdb,
+  Jack.MediaIdentity.Providers.Tmdb,
+  Jack.MediaIdentity.Providers.Tvdb
+]
+
 # Configures Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",

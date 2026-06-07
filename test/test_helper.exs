@@ -7,3 +7,13 @@ Application.put_env(:jack, :ripper_process, Jack.Ripper.ProcessMock)
 
 Mox.defmock(Jack.Ripper.ProcessRunnerMock, for: Jack.Ripper.ProcessRunner)
 Application.put_env(:jack, :ripper_process_runner, Jack.Ripper.ProcessRunnerMock)
+
+Mox.defmock(Jack.MediaIdentity.OmdbMock, for: Jack.MediaIdentity.Provider)
+Mox.defmock(Jack.MediaIdentity.TmdbMock, for: Jack.MediaIdentity.Provider)
+Mox.defmock(Jack.MediaIdentity.TvdbMock, for: Jack.MediaIdentity.Provider)
+
+Application.put_env(:jack, :media_identity_providers, [
+  Jack.MediaIdentity.OmdbMock,
+  Jack.MediaIdentity.TmdbMock,
+  Jack.MediaIdentity.TvdbMock
+])

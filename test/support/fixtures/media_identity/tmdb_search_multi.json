@@ -1,0 +1,40 @@
+{
+  "page": 1,
+  "results": [
+    {
+      "adult": false,
+      "backdrop_path": "/fNG7i7RqM1RlY6y0pBcYQjQY6a.jpg",
+      "id": 603,
+      "title": "The Matrix",
+      "original_language": "en",
+      "original_title": "The Matrix",
+      "overview": "Set in the 22nd century, The Matrix tells the story of a computer hacker who joins a group of underground insurgents fighting the vast and powerful computers who now rule the earth.",
+      "poster_path": "/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg",
+      "media_type": "movie",
+      "genre_ids": [28, 878],
+      "popularity": 90.123,
+      "release_date": "1999-03-31",
+      "video": false,
+      "vote_average": 8.2,
+      "vote_count": 25421
+    },
+    {
+      "adult": false,
+      "backdrop_path": "/g8V5AhGQD7vYkmryCWY0jVYQs.jpg",
+      "id": 1396,
+      "name": "The Matrix: Path of Neo",
+      "original_language": "en",
+      "original_name": "The Matrix: Path of Neo",
+      "overview": "",
+      "poster_path": "/mLQV7wLxHjB5qX8Yk3P3vj3vVf.jpg",
+      "media_type": "tv",
+      "genre_ids": [10759, 10765],
+      "popularity": 12.345,
+      "first_air_date": "2005-11-07",
+      "vote_average": 6.8,
+      "vote_count": 123
+    }
+  ],
+  "total_pages": 1,
+  "total_results": 2
+}

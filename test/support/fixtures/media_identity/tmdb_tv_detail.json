@@ -1,0 +1,52 @@
+{
+  "adult": false,
+  "backdrop_path": "/suopoADq0kQQYZz3OIVqJjXeO1V.jpg",
+  "created_by": [
+    {
+      "id": 123,
+      "credit_id": "52542282760ee3776a000001",
+      "name": "Lana Wachowski",
+      "original_name": "Lana Wachowski",
+      "gender": 1,
+      "profile_path": "/e64s7p8F2gL6mQFMG3Fv4W7vzV.jpg"
+    }
+  ],
+  "episode_run_time": [42],
+  "first_air_date": "1999-03-31",
+  "genres": [
+    {"id": 10765, "name": "Sci-Fi & Fantasy"},
+    {"id": 10759, "name": "Action & Adventure"}
+  ],
+  "homepage": "",
+  "id": 1396,
+  "in_production": false,
+  "languages": ["en"],
+  "last_air_date": "2003-11-05",
+  "last_episode_to_air": {
+    "id": 12345,
+    "name": "The Final Episode",
+    "overview": "",
+    "vote_average": 8.0,
+    "vote_count": 100,
+    "air_date": "2003-11-05",
+    "episode_number": 12,
+    "season_number": 4,
+    "still_path": "/still.jpg"
+  },
+  "name": "The Matrix",
+  "networks": [
+    {"id": 49, "name": "HBO", "logo_path": "/tuomPhY2UtuPTqqFnKMVHvSb724.png"}
+  ],
+  "number_of_episodes": 48,
+  "number_of_seasons": 4,
+  "origin_country": ["US"],
+  "original_language": "en",
+  "original_name": "The Matrix",
+  "overview": "A computer hacker learns about the true nature of reality and his role in the war against its controllers.",
+  "popularity": 80.123,
+  "poster_path": "/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg",
+  "status": "Ended",
+  "type": "Scripted",
+  "vote_average": 7.9,
+  "vote_count": 5000
+}
