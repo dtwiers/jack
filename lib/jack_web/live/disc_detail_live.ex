@@ -11,7 +11,12 @@ defmodule JackWeb.DiscDetailLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div :if={@disc} class="space-y-6">
         <.card sticky level={3} class="z-50 shadow-md">
           <div class="flex flex-row justify-between mb-4">

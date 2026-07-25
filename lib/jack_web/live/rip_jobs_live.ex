@@ -18,7 +18,12 @@ defmodule JackWeb.RipJobsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div class="space-y-6 pb-6">
         <section class="overflow-hidden rounded-xl border border-base-300/70 bg-[radial-gradient(circle_at_top_left,_rgba(255,255,255,0.22),_transparent_34%),linear-gradient(135deg,_color-mix(in_oklab,_var(--color-primary)_15%,_var(--color-base-100))_0%,_var(--color-base-100)_45%,_color-mix(in_oklab,_var(--color-secondary)_14%,_var(--color-base-100))_100%)] shadow-xl shadow-base-content/5">
           <div class="space-y-6 px-5 py-6 sm:px-8 sm:py-8">

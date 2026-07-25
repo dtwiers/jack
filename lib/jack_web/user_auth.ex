@@ -213,14 +213,17 @@ defmodule JackWeb.UserAuth do
       end
   """
   def on_mount(:mount_current_scope, _params, session, socket) do
-    {:cont, mount_current_scope(socket, session)}
+    {:cont,
+     socket
+     |> mount_current_scope(session)
+     |> attach_current_path_hook()}
   end
 
   def on_mount(:require_authenticated, _params, session, socket) do
     socket = mount_current_scope(socket, session)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
-      {:cont, socket}
+      {:cont, attach_current_path_hook(socket)}
     else
       socket =
         socket
@@ -235,7 +238,7 @@ defmodule JackWeb.UserAuth do
     socket = mount_current_scope(socket, session)
 
     if Accounts.sudo_mode?(socket.assigns.current_scope.user, -10) do
-      {:cont, socket}
+      {:cont, attach_current_path_hook(socket)}
     else
       socket =
         socket
@@ -255,6 +258,17 @@ defmodule JackWeb.UserAuth do
 
       Scope.for_user(user)
     end)
+  end
+
+  defp attach_current_path_hook(socket) do
+    Phoenix.LiveView.attach_hook(socket, :assign_current_path, :handle_params, fn _params,
+                                                                                  uri,
+                                                                                  socket ->
+      {:cont, Phoenix.Component.assign(socket, :current_path, URI.parse(uri).path)}
+    end)
+  rescue
+    ArgumentError -> socket
+    RuntimeError -> socket
   end
 
   @doc "Returns the path to redirect to after log in."

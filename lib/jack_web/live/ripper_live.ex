@@ -23,7 +23,12 @@ defmodule JackWeb.RipperLive do
       |> assign(:scan_status, scan_status)
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div class="space-y-6">
         <div class="flex items-center justify-between">
           <div>

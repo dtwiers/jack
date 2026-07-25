@@ -6,7 +6,12 @@ defmodule JackWeb.UserLive.Login do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div class="mx-auto max-w-sm space-y-4">
         <div class="text-center">
           <.header>

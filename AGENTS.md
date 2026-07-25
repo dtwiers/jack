@@ -42,6 +42,9 @@ custom classes must fully style the input
 - Implement **subtle micro-interactions** (e.g., button hover effects, and smooth transitions)
 - Ensure **clean typography, spacing, and layout balance** for a refined, premium look
 - Focus on **delightful details** like hover effects, loading states, and smooth page transitions
+- I have a modified version of the core Phoenix components that are a bit more extensive and normalized than the out-of-the-box versions, so please pay attention to that when generating liveviews. This list of core components can be appended to, if we find a sufficiently generic and useful way to put more there that we're using anyway.
+- A single LiveView component or page should not have a block of hundreds of lines of HEEX. Find good places to break up HEEX blocks that are easy to reason about, and create local function components within the liveview module, promoting them to a separate module or a core component if too independently complex, or if sufficiently easy to genericize, respectively.
+
 
 
 <!-- phoenix-gen-auth-start -->

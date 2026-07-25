@@ -15,7 +15,6 @@ defmodule Jack.MixProject do
       test_coverage: [
         summary: [threshold: 90],
         ignore_modules: [
-          ~r/JackWeb\.PageHTML$/,
           ~r/Jack\.Application$/,
           ~r/Jack\.Repo$/,
           ~r/JackWeb\.ConnCase$/,

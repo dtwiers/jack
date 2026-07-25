@@ -48,7 +48,12 @@ defmodule JackWeb.IdentityLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div class="space-y-6 pb-6">
         <.target_card target={@target} />
         <.current_lock :if={@current_identity} identity={@current_identity} />

@@ -16,7 +16,12 @@ defmodule JackWeb.RipDetailLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      current_path={@current_path}
+    >
       <div class="space-y-6 pb-6">
         <section class="overflow-hidden rounded-[2rem] border border-base-300/70 bg-base-100 shadow-sm">
           <div class="space-y-5 px-5 py-6 sm:px-8 sm:py-8">

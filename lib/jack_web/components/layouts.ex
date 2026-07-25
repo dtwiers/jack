@@ -33,6 +33,8 @@ defmodule JackWeb.Layouts do
 
   slot :inner_block, required: true
   attr :socket, :any, required: true
+  attr :current_path, :string, default: nil
+  attr :max_width, :atom, values: [:default, :wide, :full], default: :default
 
   def app(assigns) do
     ~H"""
@@ -40,64 +42,63 @@ defmodule JackWeb.Layouts do
       <header class="border-b border-base-300/70 bg-base-100/90 px-4 backdrop-blur sm:px-6 lg:px-8 flex-none">
         <div class="navbar min-h-20 gap-3 px-0">
           <div class="flex-1">
-            <.link navigate={~p"/ripper"} class="flex-1 flex w-fit items-center gap-3">
+            <.link navigate={~p"/"} class="flex-1 flex w-fit items-center gap-3">
               <img src={~p"/images/jack-logo.png"} width="64" height="64" class="rounded-full" />
               <div class="space-y-0.5">
                 <span class="block text-lg font-semibold tracking-tight text-base-content">
                   Jack
                 </span>
                 <span class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45">
-                  Disc Ripper
+                  {console_label(assigns)}
                 </span>
               </div>
             </.link>
           </div>
           <div class="flex-none">
             <div class="flex items-center gap-3 sm:gap-4">
-              <%= if @current_scope do %>
-                <nav class="flex items-center gap-1">
-                  <% current_path_val = current_path(assigns) %>
-                  <.link
+              <% signed_in? = signed_in?(@current_scope) %>
+              <nav class="flex items-center gap-1">
+                <.nav_link
+                  navigate={~p"/"}
+                  current_path={@current_path}
+                  match={:exact}
+                  icon="hero-home"
+                >
+                  Dashboard
+                </.nav_link>
+                <%= if signed_in? do %>
+                  <.nav_link
                     navigate={~p"/ripper"}
-                    class={[
-                      "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
-                      if(current_path_val == "/ripper",
-                        do: "bg-primary/10 text-primary border border-primary/20",
-                        else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
-                      )
-                    ]}
+                    current_path={@current_path}
+                    match={:prefix}
+                    icon="hero-circle-stack"
                   >
-                    <.icon name="hero-circle-stack" class="size-4 sm:mr-2" />
-                    <span class="hidden sm:inline">Drives</span>
-                  </.link>
-                  <.link
+                    Ripper
+                  </.nav_link>
+                  <.nav_link
                     navigate={~p"/rips"}
-                    class={[
-                      "px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200",
-                      if(current_path_val && String.starts_with?(current_path_val, "/rips"),
-                        do: "bg-primary/10 text-primary border border-primary/20",
-                        else: "text-base-content/70 hover:text-base-content hover:bg-base-200"
-                      )
-                    ]}
+                    current_path={@current_path}
+                    match={:prefix}
+                    icon="hero-film"
                   >
-                    <.icon name="hero-film" class="size-4 sm:mr-2" />
-                    <span class="hidden sm:inline">Jobs</span>
-                  </.link>
-                </nav>
-              <% end %>
+                    Rip Jobs
+                  </.nav_link>
+                <% end %>
+              </nav>
 
               <.theme_toggle />
 
               <div class="flex items-center gap-2">
-                <%= if @current_scope do %>
-                  <div class="hidden sm:block text-sm text-base-content/70 px-2">
+                <%= if signed_in? do %>
+                  <div class="hidden xl:block text-sm text-base-content/70 px-2 max-w-52 truncate">
                     {@current_scope.user.email}
                   </div>
                   <.link
                     href={~p"/users/settings"}
-                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                    class={nav_classes(active_path?(@current_path, "/users/settings", :prefix))}
                   >
-                    Settings
+                    <.icon name="hero-cog-6-tooth" class="size-4 sm:mr-2" />
+                    <span class="hidden sm:inline">Settings</span>
                   </.link>
                   <.link
                     href={~p"/users/log-out"}
@@ -109,7 +110,7 @@ defmodule JackWeb.Layouts do
                 <% else %>
                   <.link
                     href={~p"/users/register"}
-                    class="px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
+                    class="hidden sm:inline-flex px-3 py-2 rounded-lg text-sm font-medium text-base-content/70 hover:text-base-content hover:bg-base-200 transition-all duration-200"
                   >
                     Register
                   </.link>
@@ -127,7 +128,7 @@ defmodule JackWeb.Layouts do
       </header>
 
       <main class="px-4 sm:px-6 lg:px-8 py-2 flex-1 overflow-y-auto">
-        <div class="mx-auto max-w-4xl">
+        <div class={["mx-auto", max_width_class(@max_width)]}>
           {render_slot(@inner_block)}
         </div>
       </main>
@@ -222,4 +223,56 @@ defmodule JackWeb.Layouts do
   defp current_path(assigns) do
     assigns[:current_path] || (assigns[:uri] && URI.parse(assigns.uri).path)
   end
+
+  attr :navigate, :string, required: true
+  attr :current_path, :string, default: nil
+  attr :match, :atom, values: [:exact, :prefix], default: :exact
+  attr :icon, :string, required: true
+  slot :inner_block, required: true
+
+  defp nav_link(assigns) do
+    ~H"""
+    <.link navigate={@navigate} class={nav_classes(active_path?(@current_path, @navigate, @match))}>
+      <.icon name={@icon} class="size-4 sm:mr-2" />
+      <span class="hidden sm:inline">{render_slot(@inner_block)}</span>
+    </.link>
+    """
+  end
+
+  defp nav_classes(true) do
+    "inline-flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 bg-primary/10 text-primary border border-primary/20"
+  end
+
+  defp nav_classes(false) do
+    "inline-flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-all duration-200 text-base-content/70 hover:text-base-content hover:bg-base-200"
+  end
+
+  defp active_path?(path, target, :exact), do: path == target
+
+  defp active_path?(path, target, :prefix) when is_binary(path),
+    do: String.starts_with?(path, target)
+
+  defp active_path?(_, _, _), do: false
+
+  defp console_label(assigns) do
+    path = current_path(assigns) || ""
+
+    cond do
+      String.starts_with?(path, "/ripper") || String.starts_with?(path, "/rips") ->
+        "Ripping Console"
+
+      String.starts_with?(path, "/encode") || String.starts_with?(path, "/encoder") ->
+        "Encoding Console"
+
+      true ->
+        "Media Console"
+    end
+  end
+
+  defp max_width_class(:default), do: "max-w-4xl"
+  defp max_width_class(:wide), do: "max-w-7xl"
+  defp max_width_class(:full), do: "max-w-none"
+
+  defp signed_in?(%{user: user}) when not is_nil(user), do: true
+  defp signed_in?(_), do: false
 end
