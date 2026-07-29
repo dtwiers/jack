@@ -171,15 +171,21 @@ Plan-first entries use this format until the specification exists:
 
 ## Ticket Index
 
-No tickets created yet.
-
 ### CORE
+
+- [ ] [CORE-001: Restore trustworthy baseline](tickets/CORE-001-restore-trustworthy-baseline.md) (todo, critical)
 
 ### RIP
 
-### MEDIA
+- [ ] [RIP-001: Reliable rip execution](tickets/RIP-001-reliable-rip-execution.md) (todo, critical)
+- [ ] [RIP-002: Multi-title rip queue](tickets/RIP-002-multi-title-rip-queue.md) (todo, high)
+- [ ] [RIP-003: Automatic disc ejection](tickets/RIP-003-automatic-disc-ejection.md) (todo, medium)
 
-### CURATE
+### MED
+
+- [ ] [MED-001: Rip identity review and locking](tickets/MED-001-rip-identity-review-and-locking.md) (todo, high)
+
+### CUR
 
 ### AUTH
 
