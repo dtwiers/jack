@@ -10,6 +10,7 @@ defmodule JackWeb.RipVideoControllerTest do
     user = user_fixture()
     scope = Scope.for_user(user)
     output_dir = Path.join(System.tmp_dir!(), "rip_video_#{System.unique_integer([:positive])}")
+    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(output_dir) end)
     File.mkdir_p!(output_dir)
     file_path = Path.join(output_dir, "movie.mkv")
     File.write!(file_path, "test")

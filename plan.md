@@ -66,15 +66,21 @@ TBD
 
 ### Architecture Principles
 
-Outside of ephemeral, session-specific state (like modals and other visual state), a liveview
-**never** owns state. For singleton, temporary states like what is currently in the blu ray
-drive (the results of the most recent scan), and the current status of runners like the
-scanner/ripper (same hardware so grouped together) or encoder -- that would be controlled
-and mediated by the `Jack.MasterStatus` module so that another user can hop on and see the
-same overall server state. Durable state, such as what the user enters for new video curation
-or ripping data, or the state of a current or historical rip and rip file, should be stored
-in the appropriate normalized location in the postgres database, with the directories for
-each configured in the app config.
+LiveViews own only ephemeral presentation state, such as open panels, modal visibility, and
+form interaction state. `Jack.MasterStatus` owns and controls ephemeral, system-wide ripper
+and encoder hardware state: active operations, process and port identity, drive state, and
+live progress. PostgreSQL owns durable business and history state, while Oban owns queued
+execution state. Curation status is derived from PostgreSQL and filesystem inspection rather
+than stored in MasterStatus. New GenServers or Agents may manage self-contained lifecycle
+concerns, but must not overlap MasterStatus hardware state.
+
+### Coverage Ratchet
+
+CORE-001 measured 58.05% total coverage after removing stale and
+convenience exclusions. The enforced 58% threshold is the whole-number
+passing floor for that baseline. The long-term target is 90%; later tickets
+must not decrease the enforced threshold and should raise it with meaningful
+coverage.
 
 ## Planning Guidelines
 
@@ -173,7 +179,7 @@ Plan-first entries use this format until the specification exists:
 
 ### CORE
 
-- [ ] [CORE-001: Restore trustworthy baseline](tickets/CORE-001-restore-trustworthy-baseline.md) (todo, critical)
+- [x] [CORE-001: Restore trustworthy baseline](tickets/CORE-001-restore-trustworthy-baseline.md) (done, critical)
 
 ### RIP
 

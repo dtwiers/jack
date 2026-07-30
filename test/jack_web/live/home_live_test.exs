@@ -1,17 +1,23 @@
 defmodule JackWeb.HomeLiveTest do
-  use JackWeb.ConnCase, async: true
+  use JackWeb.ConnCase
 
   import Phoenix.LiveViewTest
   import Jack.MediaFixtures
 
-  describe "guest landing" do
-    test "renders public landing page and auth actions", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/")
+  alias Jack.TestSupport.MasterStatus
 
-      assert has_element?(view, "#home-guest")
-      assert has_element?(view, "#home-login-link[href='/users/log-in']")
-      assert has_element?(view, "#home-register-link[href='/users/register']")
-      refute has_element?(view, "#home-dashboard")
+  setup :isolate_master_status
+
+  defp isolate_master_status(_context) do
+    MasterStatus.setup_isolated_master_status()
+  end
+
+  describe "guest access" do
+    test "redirects to login and records the return path", %{conn: conn} do
+      conn = get(conn, ~p"/")
+
+      assert redirected_to(conn) == ~p"/users/log-in"
+      assert get_session(conn, :user_return_to) == "/"
     end
   end
 
@@ -26,9 +32,9 @@ defmodule JackWeb.HomeLiveTest do
       assert has_element?(view, "#dashboard-encode-card")
       assert has_element?(view, "#dashboard-rip-stats")
       assert has_element?(view, "#dashboard-drive-card progress[value='0']")
+      assert has_element?(view, "#status-bar")
       assert has_element?(view, "a[href='/ripper']")
       assert has_element?(view, "a[href='/rips']")
-      refute has_element?(view, "#home-guest")
     end
 
     test "renders scoped rip stats and recent database entries", %{conn: conn, scope: scope} do
@@ -41,21 +47,13 @@ defmodule JackWeb.HomeLiveTest do
       assert has_element?(view, "#dashboard-rip-#{completed.id}[href='/rips/#{completed.id}']")
       assert has_element?(view, "#dashboard-rip-#{failed.id}[href='/rips/#{failed.id}']")
       assert has_element?(view, "#dashboard-rip-#{ripping.id}[href='/rips/#{ripping.id}']")
-      assert render(view) =~ "Complete Disc"
-      assert render(view) =~ "Failed Disc"
-      assert render(view) =~ "Active Disc"
+      assert has_element?(view, "#dashboard-rip-#{completed.id}", "Complete Disc")
+      assert has_element?(view, "#dashboard-rip-#{failed.id}", "Failed Disc")
+      assert has_element?(view, "#dashboard-rip-#{ripping.id}", "Active Disc")
     end
   end
 
   describe "navbar" do
-    test "renders guest navigation", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/")
-
-      assert has_element?(view, "header a[href='/users/log-in']")
-      assert has_element?(view, "header a[href='/users/register']")
-      refute has_element?(view, "header a[href='/users/settings']")
-    end
-
     test "renders signed-in app navigation", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
       {:ok, view, _html} = live(conn, ~p"/")
@@ -69,9 +67,9 @@ defmodule JackWeb.HomeLiveTest do
 
     test "uses ripping console language on ripper routes", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
-      {:ok, _view, html} = live(conn, ~p"/ripper")
+      {:ok, view, _html} = live(conn, ~p"/ripper")
 
-      assert html =~ "Ripping Console"
+      assert has_element?(view, "#app-console-label", "Ripping Console")
     end
   end
 end

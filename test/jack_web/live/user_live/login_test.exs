@@ -6,11 +6,14 @@ defmodule JackWeb.UserLive.LoginTest do
 
   describe "login page" do
     test "renders login page", %{conn: conn} do
-      {:ok, _lv, html} = live(conn, ~p"/users/log-in")
+      {:ok, lv, html} = live(conn, ~p"/users/log-in")
 
       assert html =~ "Log in"
       assert html =~ "Register"
       assert html =~ "Log in with email"
+      assert has_element?(lv, "#login_form_magic")
+      refute has_element?(lv, "#status-bar")
+      refute has_element?(lv, "#cancel-drive-operation")
     end
   end
 

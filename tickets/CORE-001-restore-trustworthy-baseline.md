@@ -2,11 +2,11 @@
 id: CORE-001
 title: Restore trustworthy baseline
 category: CORE
-status: todo
+status: done
 priority: critical
 depends_on: []
 created: 2026-07-29
-updated: 2026-07-29
+updated: 2026-07-30
 ---
 
 # CORE-001: Restore Trustworthy Baseline
@@ -193,23 +193,23 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] Unauthenticated `/` redirects to login and cannot mount operational
+- [x] Unauthenticated `/` redirects to login and cannot mount operational
   status controls.
-- [ ] Authenticated users retain the dashboard and StatusBarLive.
-- [ ] `/curate/identify` is removed and `/dev/show-and-tell` exists only when
+- [x] Authenticated users retain the dashboard and StatusBarLive.
+- [x] `/curate/identify` is removed and `/dev/show-and-tell` exists only when
   development routes are enabled.
-- [ ] MasterStatus has no curation state or dead ripper-state broadcast, and
+- [x] MasterStatus has no curation state or dead ripper-state broadcast, and
   project documentation describes the approved state boundary.
-- [ ] Confirmed root artifacts, empty modules, stale status-component paths,
+- [x] Confirmed root artifacts, empty modules, stale status-component paths,
   no-op UI controls, and safe dead APIs are removed.
-- [ ] Fake OIDC tests and unexplained skipped local-auth tests no longer exist.
-- [ ] Tests that mutate global configuration or MasterStatus are synchronous,
+- [x] Fake OIDC tests and unexplained skipped local-auth tests no longer exist.
+- [x] Tests that mutate global configuration or MasterStatus are synchronous,
   deterministic, and restore exact prior state.
-- [ ] Coverage configuration has no stale/nonexistent or convenience
+- [x] Coverage configuration has no stale/nonexistent or convenience
   business-logic exclusions.
-- [ ] A measured nondecreasing coverage threshold passes and records 90% as the
+- [x] A measured nondecreasing coverage threshold passes and records 90% as the
   long-term target.
-- [ ] `mix precommit` passes twice under different seeds from a clean worktree
+- [x] `mix precommit` passes twice under different seeds from a clean worktree
   and leaves no tracked-file changes.
 
 ## Test Plan

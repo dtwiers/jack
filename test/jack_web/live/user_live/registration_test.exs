@@ -6,10 +6,13 @@ defmodule JackWeb.UserLive.RegistrationTest do
 
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do
-      {:ok, _lv, html} = live(conn, ~p"/users/register")
+      {:ok, lv, html} = live(conn, ~p"/users/register")
 
       assert html =~ "Register"
       assert html =~ "Log in"
+      assert has_element?(lv, "#registration_form")
+      refute has_element?(lv, "#status-bar")
+      refute has_element?(lv, "#cancel-drive-operation")
     end
 
     test "redirects if already logged in", %{conn: conn} do

@@ -99,7 +99,7 @@ defmodule JackWeb.StatusBarLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <footer>
+    <footer id="status-bar-controls">
       <%= if @open_panel == :drive do %>
         <.drive_flyout
           drive_status={@drive_status}
@@ -214,6 +214,7 @@ defmodule JackWeb.StatusBarLive do
           <div class="flex items-center gap-1 md:gap-2">
             <.button
               :if={@drive_cancellable?}
+              id="cancel-drive-operation"
               variant={:outline}
               color={:error}
               size={:xs}

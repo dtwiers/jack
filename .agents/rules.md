@@ -13,13 +13,13 @@ Use the `/plan` command (`.opencode/commands/plan.md`) for larger tasks, or the 
 
 ## Single Source of Truth
 
-`Jack.MasterStatus` is the only owner of application state. LiveViews subscribe via PubSub — they never hold or mutate business state themselves. When adding state:
+`Jack.MasterStatus` is the owner and control boundary for ephemeral, system-wide ripper and encoder hardware state. PostgreSQL owns durable/history state, Oban owns queued state, curation is derived from database/filesystem inspection, and LiveViews own only presentation state. When adding hardware state:
 1. Add it to MasterStatus's typedstruct
 2. Add handle_cast / public API functions
 3. Broadcast via `update_notify/1`
 4. Subscribe in LiveViews with `PubSub.subscribe(Jack.PubSub, "master_state")`
 
-**Never** create new GenServers or Agents for state that belongs in MasterStatus.
+**Never** create new GenServers or Agents for hardware state that belongs in MasterStatus.
 
 ## Don't Duplicate
 
@@ -38,7 +38,7 @@ Use `TypedStruct` for state-carrying structs. Use `enforce: true` only when all 
 
 ## PubSub Pattern
 
-External processes push state changes into MasterStatus via `GenServer.cast`. MasterStatus broadcasts via `PubSub.broadcast` on `"master_state"`. LiveViews react via `handle_info(%MasterStatus{} = state, socket)`. This is the **only** data flow from business logic to the UI.
+External processes push hardware state changes into MasterStatus via `GenServer.cast`. MasterStatus broadcasts via `PubSub.broadcast` on `"master_state"`. LiveViews react via `handle_info(%MasterStatus{} = state, socket)`.
 
 ## Component Design
 

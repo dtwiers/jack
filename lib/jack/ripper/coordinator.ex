@@ -67,10 +67,6 @@ defmodule Jack.Ripper.Coordinator do
     end)
   end
 
-  def rip(drive_index) do
-    rip(drive_index, 0, "/tmp/jack_rip")
-  end
-
   def rip(drive_index, title_index, output_dir) do
     args = @noscan_prelude ++ ["mkv", "disc:#{drive_index}", "#{title_index}", "#{output_dir}"]
     Logger.info("Starting rip on drive #{drive_index}, title #{title_index} to #{output_dir}")

@@ -10,10 +10,7 @@ defmodule JackWeb.HomeLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       PubSub.subscribe(Jack.PubSub, "master_state")
-
-      if signed_in?(socket) do
-        Media.subscribe_rips(socket.assigns.current_scope)
-      end
+      Media.subscribe_rips(socket.assigns.current_scope)
     end
 
     {:ok, assign_dashboard(socket)}
@@ -38,43 +35,29 @@ defmodule JackWeb.HomeLive do
       current_path={@current_path}
       max_width={:wide}
     >
-      <%= if @signed_in? do %>
-        <.dashboard
-          user_email={@current_scope.user.email}
-          status_summary={@status_summary}
-          rip_stats={@rip_stats}
-          recent_rips={@recent_rips}
-        />
-      <% else %>
-        <.guest_landing />
-      <% end %>
+      <.dashboard
+        user_email={@current_scope.user.email}
+        status_summary={@status_summary}
+        rip_stats={@rip_stats}
+        recent_rips={@recent_rips}
+      />
     </Layouts.app>
     """
   end
 
   defp assign_dashboard(socket) do
     socket
-    |> assign(:signed_in?, signed_in?(socket))
     |> assign(:status_summary, StatusSummary.from_master_status(MasterStatus.get_state()))
     |> assign_rips()
   end
 
-  defp assign_rips(%{assigns: %{signed_in?: true}} = socket) do
+  defp assign_rips(socket) do
     rips = Media.list_rips(socket.assigns.current_scope)
 
     socket
     |> assign(:rip_stats, rip_stats(rips))
     |> assign(:recent_rips, Enum.take(rips, 5))
   end
-
-  defp assign_rips(socket) do
-    socket
-    |> assign(:rip_stats, rip_stats([]))
-    |> assign(:recent_rips, [])
-  end
-
-  defp signed_in?(socket),
-    do: !!(socket.assigns.current_scope && socket.assigns.current_scope.user)
 
   defp rip_stats(rips) do
     %{
@@ -209,59 +192,6 @@ defmodule JackWeb.HomeLive do
     """
   end
 
-  defp guest_landing(assigns) do
-    ~H"""
-    <div id="home-guest" class="space-y-8 pb-8">
-      <section class="overflow-hidden rounded-[2.25rem] border border-base-300/70 bg-[radial-gradient(circle_at_20%_20%,_color-mix(in_oklab,_var(--color-primary)_30%,_transparent),_transparent_32%),linear-gradient(135deg,_var(--color-base-100)_0%,_var(--color-base-200)_100%)] shadow-xl shadow-base-content/5">
-        <div class="grid gap-8 px-6 py-10 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-          <div class="space-y-6">
-            <.badge variant={:primary} icon="hero-command-line">Media Console</.badge>
-            <div class="space-y-3">
-              <h1 class="font-serif text-5xl leading-tight tracking-tight text-base-content sm:text-6xl">
-                Your disc workflow, routed from one console.
-              </h1>
-              <p class="max-w-2xl text-base leading-7 text-base-content/70 sm:text-lg">
-                Jack scans drives, helps prepare rips, and tracks media jobs while encoding support comes online.
-              </p>
-            </div>
-            <div class="flex flex-col gap-3 sm:flex-row">
-              <.link id="home-login-link" navigate={~p"/users/log-in"} class="btn btn-primary btn-lg">
-                Log in
-              </.link>
-              <.link
-                id="home-register-link"
-                navigate={~p"/users/register"}
-                class="btn btn-outline btn-lg"
-              >
-                Register
-              </.link>
-            </div>
-          </div>
-          <div class="rounded-[2rem] border border-base-300 bg-base-100/80 p-5 shadow-lg shadow-base-content/5 backdrop-blur">
-            <div class="grid gap-3">
-              <.feature_line
-                icon="hero-circle-stack"
-                title="Scan"
-                text="Detect attached drives and mounted discs."
-              />
-              <.feature_line
-                icon="hero-film"
-                title="Rip"
-                text="Create and review database-backed rip jobs."
-              />
-              <.feature_line
-                icon="hero-cpu-chip"
-                title="Encode"
-                text="Placeholder console space for the next workflow."
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-    """
-  end
-
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :icon, :string, required: true
@@ -376,24 +306,6 @@ defmodule JackWeb.HomeLive do
       <div>
         <h3 class="font-semibold">{@title}</h3>
         <p class="mt-1 text-sm leading-5 text-base-content/60">{@text}</p>
-      </div>
-    </div>
-    """
-  end
-
-  attr :icon, :string, required: true
-  attr :title, :string, required: true
-  attr :text, :string, required: true
-
-  defp feature_line(assigns) do
-    ~H"""
-    <div class="flex gap-4 rounded-2xl border border-base-300/70 bg-base-200/50 p-4">
-      <span class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <.icon name={@icon} class="size-5" />
-      </span>
-      <div>
-        <h3 class="font-semibold">{@title}</h3>
-        <p class="mt-1 text-sm leading-6 text-base-content/65">{@text}</p>
       </div>
     </div>
     """

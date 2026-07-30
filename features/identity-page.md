@@ -34,7 +34,7 @@ Store `media_kind` along with source and ID. TMDB and TVDB IDs are not always me
 
 Use the query param name `type`, not `target`, for target records.
 
-Add both `/ripper/identify` and `/curate/identify` routes to the same LiveView. Only `/ripper/identify?type=new_rip&id=1234` must work in the first implementation.
+Add `/ripper/identify` to the LiveView. Only `/ripper/identify?type=new_rip&id=1234` must work in the first implementation.
 
 Use explicit search by button click only. Do not search on typing.
 
@@ -75,7 +75,6 @@ scope "/", JackWeb do
     live "/rips", RipJobsLive, :index
     live "/rips/:id", RipDetailLive, :show
     live "/ripper/:drive_index", DiscDetailLive, :show
-    live "/curate/identify", IdentityLive, :curate_identify
   end
 
   get "/rips/:id/video", RipVideoController, :show
@@ -91,12 +90,6 @@ Initial supported URL:
 
 ```text
 /ripper/identify?type=new_rip&id=1234
-```
-
-Future curation URL:
-
-```text
-/curate/identify?type=library_item&id=5678
 ```
 
 ## Data Model

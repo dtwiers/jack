@@ -91,6 +91,8 @@ defmodule Jack.Media.RipInspectorTest do
   end
 
   defp unique_tmp_dir(prefix) do
-    Path.join(System.tmp_dir!(), "#{prefix}_#{System.unique_integer([:positive])}")
+    path = Path.join(System.tmp_dir!(), "#{prefix}_#{System.unique_integer([:positive])}")
+    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(path) end)
+    path
   end
 end

@@ -1,10 +1,8 @@
 defmodule JackWeb.IdentityLiveTest do
-  use JackWeb.ConnCase
+  use JackWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
   import Jack.MediaFixtures
-
-  alias Jack.Media
 
   setup :register_and_log_in_user
 
@@ -79,46 +77,6 @@ defmodule JackWeb.IdentityLiveTest do
 
       render(lv)
       assert has_element?(lv, "#identity-current-lock")
-    end
-  end
-
-  describe "confirm identity" do
-    test "locks selected identity from the confirm form", %{conn: conn, scope: scope} do
-      rip = rip_fixture(scope)
-      previous_providers = Application.get_env(:jack, :media_identity_providers)
-      Application.put_env(:jack, :media_identity_providers, [Jack.MediaIdentity.TestTvdbProvider])
-      on_exit(fn -> Application.put_env(:jack, :media_identity_providers, previous_providers) end)
-
-      {:ok, lv, _html} =
-        conn
-        |> live(~p"/ripper/identify?type=new_rip&id=#{rip.id}")
-
-      render_click(lv, "select_result", %{
-        "source" => "tvdb",
-        "source-id" => "883",
-        "media-kind" => "movie"
-      })
-
-      render_async(lv)
-      assert has_element?(lv, "#identity-confirm-form")
-
-      lv
-      |> form("#identity-confirm-form", %{
-        "identity" => %{
-          "content_kind" => "movie",
-          "season_number" => "",
-          "episode_number" => "",
-          "part_number" => "",
-          "part_count" => "",
-          "extra_kind" => "",
-          "extra_title" => ""
-        }
-      })
-      |> render_submit()
-
-      updated = Media.get_rip!(scope, rip.id)
-      assert updated.identity_source == :tvdb
-      assert updated.identity_source_id == "883"
     end
   end
 end

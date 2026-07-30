@@ -1,8 +1,11 @@
 defmodule Jack.MasterStatus do
   @moduledoc """
-  SystemStatus is a GenServer that holds current overall system state.
-  It powers the StatusBar liveview, which is its main responsibility.
-  It takes state from drive status, rip status, encode status, etc.
+  Owns and controls Jack's ephemeral, system-wide ripper and encoder hardware state.
+
+  This named GenServer projects active hardware operations, process and port
+  identity, drive state, and live progress to subscribers on `"master_state"`.
+  Durable and queued business state belongs to PostgreSQL and Oban; curation
+  status is derived from database and filesystem inspection.
   """
 
   use GenServer
@@ -18,7 +21,6 @@ defmodule Jack.MasterStatus do
     field :ripper_state, RipperState.t(), default: RipperState.new()
     field :active_ripper_operations, %{Operation.kind() => Operation.t()}, default: %{}
     field :encoder_state, map(), default: %{}
-    field :curation_state, map(), default: %{}
   end
 
   @impl true
@@ -170,7 +172,6 @@ defmodule Jack.MasterStatus do
   end
 
   defp update_notify(state) do
-    PubSub.broadcast(Jack.PubSub, "ripper_state", state.ripper_state)
     PubSub.broadcast(Jack.PubSub, "master_state", state)
   end
 

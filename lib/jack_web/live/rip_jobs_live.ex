@@ -227,16 +227,6 @@ defmodule JackWeb.RipJobsLive do
 
   def handle_info({:deleted, _rip}, socket), do: {:noreply, refresh_jobs(socket)}
 
-  def handle_info({:rip_job_updated, job}, socket) do
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_updated: job)
-    {:noreply, refresh_jobs(socket)}
-  end
-
-  def handle_info({:rip_job_deleted, job_id}, socket) do
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", job_deleted: job_id)
-    {:noreply, refresh_jobs(socket)}
-  end
-
   def handle_info({:confirm_delete_rip, rip_id}, socket) do
     rip = Media.get_rip!(socket.assigns.current_scope, rip_id)
 
@@ -304,20 +294,6 @@ defmodule JackWeb.RipJobsLive do
     |> assign(:jobs, jobs)
     |> assign(:visible_jobs, filter_jobs(jobs, selected_filter))
     |> assign_new(:delete_modal_rip, fn -> nil end)
-    |> push_status_bar()
-  end
-
-  defp push_status_bar(socket) do
-    jobs = socket.assigns[:jobs] || []
-
-    active_jobs =
-      jobs
-      |> Enum.filter(&(&1.status == :ripping))
-      |> Enum.sort_by(&Map.get(&1, :title_progress, 0), :desc)
-      |> Enum.take(1)
-
-    send_update(JackWeb.Components.StatusBar, id: "status-bar", jobs: active_jobs)
-    socket
   end
 
   defp fetch_jobs(scope) do

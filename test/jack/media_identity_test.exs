@@ -1,6 +1,7 @@
 defmodule Jack.MediaIdentityTest do
   use Jack.DataCase, async: true
 
+  import Mox
   import Jack.AccountsFixtures, only: [user_scope_fixture: 0]
   import Jack.MediaFixtures
 
@@ -9,6 +10,8 @@ defmodule Jack.MediaIdentityTest do
   alias Jack.MediaIdentity.IdentityDetail
   alias Jack.MediaIdentity.Search
   alias Jack.MediaIdentity.SearchResult
+
+  setup :verify_on_exit!
 
   describe "search/1" do
     test "returns error for blank query" do

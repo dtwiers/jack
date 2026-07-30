@@ -1,5 +1,5 @@
 defmodule Jack.AccountsTest do
-  use Jack.DataCase
+  use Jack.DataCase, async: true
 
   alias Jack.Accounts
 

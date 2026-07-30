@@ -90,8 +90,6 @@ defmodule JackWeb.DiscDetailLive do
     <div class="flex flex-col gap-4 mt-4">
       <.card :for={{idx, title} <- @titles}>
         <% video_streams = title.streams |> Enum.filter(&(&1.track_type == :video)) %>
-        <% audio_streams = title.streams |> Enum.filter(&(&1.track_type == :audio)) %>
-        <% subti_streams = title.streams |> Enum.filter(&(&1.track_type == :subtitles)) %>
         <h2 class="font-sans text-lg text-primary">
           Title {idx} &bull; {title.attributes[:chapter_count] || 1} Chapters &bull; {title.attributes[
             :size_human
@@ -107,13 +105,8 @@ defmodule JackWeb.DiscDetailLive do
             <.icon_slot content={title.source_file} icon="hero-document" />
             <.video_streams streams={video_streams} />
           </div>
-          <.audio_streams streams={audio_streams} />
-          <.subtitle_streams streams={subti_streams} />
         </div>
         <div class="cta-container flex flex-row justify-end gap-2">
-          <.button variant={:ghost} color={:neutral} icon="hero-information-circle">
-            More Info
-          </.button>
           <.button
             variant={:default}
             color={:primary}
@@ -200,16 +193,6 @@ defmodule JackWeb.DiscDetailLive do
     |> Keyword.reject(fn {_key, val} -> val in [nil, ""] end)
   end
 
-  defp audio_streams(assigns) do
-    ~H"""
-    """
-  end
-
-  defp subtitle_streams(assigns) do
-    ~H"""
-    """
-  end
-
   @impl true
   def mount(%{"drive_index" => drive_index_str}, _session, socket) do
     PubSub.subscribe(Jack.PubSub, "master_state")
@@ -227,8 +210,6 @@ defmodule JackWeb.DiscDetailLive do
       {:ok,
        socket
        |> assign(
-         state: state,
-         scanning_ref: nil,
          drive_index: drive_index,
          disc: disc
        )}
@@ -276,8 +257,10 @@ defmodule JackWeb.DiscDetailLive do
   def handle_event("start_info", _, socket) do
     drive_index = socket.assigns.drive_index
 
-    %Task{ref: ref} = Coordinator.info(drive_index)
-    {:noreply, assign(socket, info_ref: ref)}
+    Coordinator.info(drive_index)
+    |> Task.ignore()
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -290,20 +273,9 @@ defmodule JackWeb.DiscDetailLive do
         |> put_flash(:error, "Disc no longer available")
         |> push_navigate(to: ~p"/ripper")
       else
-        assign(socket, state: state, disc: disc)
+        assign(socket, disc: disc)
       end
 
-    {:noreply, socket}
-  end
-
-  def handle_info({:DOWN, _ref, :process, _pid, _exit_status}, socket) do
-    # stray task completion messages
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_info({_ref, :ok}, socket) do
-    # stray task creation messages
     {:noreply, socket}
   end
 end

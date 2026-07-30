@@ -1,5 +1,5 @@
 defmodule Jack.MediaTest do
-  use Jack.DataCase
+  use Jack.DataCase, async: true
 
   alias Jack.Media
 
@@ -66,34 +66,6 @@ defmodule Jack.MediaTest do
     test "create_rip/2 with invalid data returns error changeset" do
       scope = user_scope_fixture()
       assert {:error, %Ecto.Changeset{}} = Media.create_rip(scope, @invalid_attrs)
-    end
-
-    test "create_rips_for_titles/2 creates one record per title" do
-      scope = user_scope_fixture()
-
-      attrs_list = [
-        %{
-          disc_name: "Movie",
-          title_name: "Title 1",
-          output_path: "/tmp/t1",
-          status: :pending,
-          drive_index: 1,
-          title_index: 0,
-          titles: %{selected: [0], count: 1}
-        },
-        %{
-          disc_name: "Movie",
-          title_name: "Title 2",
-          output_path: "/tmp/t2",
-          status: :pending,
-          drive_index: 1,
-          title_index: 1,
-          titles: %{selected: [1], count: 1}
-        }
-      ]
-
-      assert {:ok, rips} = Media.create_rips_for_titles(scope, attrs_list)
-      assert Enum.map(rips, & &1.title_index) == [0, 1]
     end
 
     test "create_rip_from_disc_title/4 creates a pending rip from a scanned title" do

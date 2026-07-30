@@ -400,29 +400,31 @@ And **never** do this:
 - Do not create superfluous tests or tests that test the wrong thing.
 - When adding comments, keep them concise. Emphasize answering the "why" rather than the "what" - instead of "what", prefer self-documenting code. Comments describing a "what" should be rare and limited to instances where the language isn't expressive enough, or the situation is confusing and we need a quick explanation of what's going on.
 - Always run `mix precommit` before finishing up and clear up any problems with it (format, credo, test failures, or test coverage).
-- The app is always the source of truth: that is, a liveview never holds a piece of critical app state (like status of a resource): this gets handed to it via PubSub. There is always one source of truth: `Jack.MasterStatus`. Everything we get from liveviews must be handed to them via pubsub from here.
+- LiveViews own only ephemeral presentation state. `Jack.MasterStatus` projects ephemeral system-wide ripper and encoder hardware state through PubSub; PostgreSQL owns durable business/history state, Oban owns queued work, and curation status is derived from database/filesystem inspection.
 - Never do twice what you could do once. If there is already some code that handles something similar, ASK and maybe it might be opened up for use for a new use case if necessary.
 - If you're unclear on how best to do something, it may be best to use the `question` tool to ask the developer the best way, before being committed to a particular path.
 
-### State Architecture (Single Source of Truth)
+### State Architecture
 
-`Jack.MasterStatus` is the **sole owner of all application state**. LiveViews **never** hold or mutate business state directly — they receive it via PubSub broadcasts.
+`Jack.MasterStatus` is the sole owner and control boundary for ephemeral, system-wide ripper and encoder hardware state. LiveViews receive that state through PubSub and may hold only ephemeral presentation state.
 
 - `Jack.MasterStatus` is a named GenServer (`name: __MODULE__`) started in `application.ex`
-- It owns typed state: `ripper_state`, `active_ripper_operations`, `encoder_state`, `curation_state`
-- External processes (e.g. ripper parsers, coordinators) push state changes into MasterStatus via `GenServer.cast`
-- MasterStatus broadcasts updated state to all subscribers via `PubSub.broadcast`
-- LiveViews subscribe on mount and react via `handle_info(%MasterStatus{} = state, socket)`
+- It owns typed state: `ripper_state`, `active_ripper_operations`, and `encoder_state`
+- It controls active hardware operations, process and port identity, drive state, and live progress
+- PostgreSQL owns durable business and history state; Oban owns queued execution state
+- Curation status is derived from database and filesystem inspection
+- External processes (for example, ripper parsers and coordinators) push hardware state changes into MasterStatus via `GenServer.cast`
+- MasterStatus broadcasts updated hardware state on `"master_state"`; LiveViews subscribe on mount and react through `handle_info(%MasterStatus{} = state, socket)`
 
-**When adding new state**, follow this exact pattern:
+**When adding MasterStatus hardware state**, follow this exact pattern:
 
 1. Define the state shape in `MasterStatus`'s typedstruct (prefer `TypedStruct`; use `enforce: true` only when all fields are truly required)
 2. Add `handle_cast` clauses to accept the new state mutations
-3. Add public API functions (e.g. `def my_new_thing(args)`)
-4. Broadcast the updated state via the existing `update_notify/1` helper (which broadcasts on `"master_state"`)
+3. Add public API functions (for example, `def my_new_thing(args)`)
+4. Broadcast the updated state via the existing `update_notify/1` helper on `"master_state"`
 5. In LiveViews, `PubSub.subscribe(Jack.PubSub, "master_state")` in mount, then `handle_info(%MasterStatus{} = state, socket)`
 
-**Never create new GenServers or Agent processes** for state that should live in MasterStatus. Only create separate processes for self-contained lifecycle concerns (like individual ripper port processes).
+**Never create new GenServers or Agent processes** for state that should live in MasterStatus. Separate processes are allowed for self-contained lifecycle concerns, such as individual ripper port processes, but must not duplicate the hardware projection.
 
 ### Don't Duplicate Logic
 

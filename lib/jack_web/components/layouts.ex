@@ -48,7 +48,10 @@ defmodule JackWeb.Layouts do
                 <span class="block text-lg font-semibold tracking-tight text-base-content">
                   Jack
                 </span>
-                <span class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45">
+                <span
+                  id="app-console-label"
+                  class="block text-xs font-medium uppercase tracking-[0.22em] text-base-content/45"
+                >
                   {console_label(assigns)}
                 </span>
               </div>
@@ -133,7 +136,9 @@ defmodule JackWeb.Layouts do
         </div>
       </main>
 
-      {live_render(@socket, JackWeb.StatusBarLive, id: "status-bar", sticky: true)}
+      <%= if signed_in? do %>
+        {live_render(@socket, JackWeb.StatusBarLive, id: "status-bar", sticky: true)}
+      <% end %>
 
       <.flash_group flash={@flash} />
     </div>

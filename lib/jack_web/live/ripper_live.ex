@@ -84,30 +84,14 @@ defmodule JackWeb.RipperLive do
     PubSub.subscribe(Jack.PubSub, "master_state")
     state = MasterStatus.get_state()
 
-    {:ok,
-     socket
-     |> assign(state: state, scanning_ref: nil)}
+    {:ok, assign(socket, state: state)}
   end
 
   @impl true
   def handle_event("scan_drives", _params, socket) do
-    %Task{ref: ref} = Coordinator.scan()
+    Coordinator.scan()
+    |> Task.ignore()
 
-    {:noreply, assign(socket, scanning_ref: ref)}
-  end
-
-  @impl true
-  def handle_event("select_drive", %{"index" => _index_str}, socket) do
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_event("cancel_load", _params, socket) do
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_event("show_cancel_modal", %{"job-id" => _job_id, "disc-name" => _disc_name}, socket) do
     {:noreply, socket}
   end
 
@@ -116,17 +100,5 @@ defmodule JackWeb.RipperLive do
     {:noreply,
      socket
      |> assign(:state, state)}
-  end
-
-  @impl true
-  def handle_info({:DOWN, _ref, :process, _pid, _exit_status}, socket) do
-    # stray task completion messages
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_info({_ref, :ok}, socket) do
-    # stray task creation messages
-    {:noreply, socket}
   end
 end

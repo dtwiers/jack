@@ -87,16 +87,6 @@ defmodule Jack.Media do
     end
   end
 
-  def create_rips_for_titles(%Scope{} = scope, attrs_list) when is_list(attrs_list) do
-    Repo.transaction(fn ->
-      Enum.map(attrs_list, fn attrs ->
-        scope
-        |> create_rip(attrs)
-        |> unwrap_rip_result()
-      end)
-    end)
-  end
-
   @doc """
   Updates a rip.
 
@@ -216,7 +206,6 @@ defmodule Jack.Media do
 
   @doc """
   Updates the status of a rip by ID.
-  Used by RipManager to update status during rip process.
   """
   def update_rip_status(rip_id, status, error_message \\ nil) do
     case Repo.get(Rip, rip_id) do
@@ -288,17 +277,6 @@ defmodule Jack.Media do
     end
   end
 
-  @doc """
-  Deletes a rip by ID.
-  Used by RipManager when user chooses to delete files and DB record.
-  """
-  def delete_rip(rip_id) do
-    case Repo.get(Rip, rip_id) do
-      nil -> {:error, :not_found}
-      rip -> Repo.delete(rip)
-    end
-  end
-
   defp delete_output_target(%Rip{} = rip) do
     cond do
       is_binary(rip.file_path) and File.exists?(rip.file_path) ->
@@ -337,7 +315,4 @@ defmodule Jack.Media do
       :ok
     end
   end
-
-  defp unwrap_rip_result({:ok, rip}), do: rip
-  defp unwrap_rip_result({:error, changeset}), do: Repo.rollback(changeset)
 end
