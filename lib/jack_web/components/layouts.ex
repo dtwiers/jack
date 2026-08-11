@@ -137,7 +137,11 @@ defmodule JackWeb.Layouts do
       </main>
 
       <%= if signed_in? do %>
-        {live_render(@socket, JackWeb.StatusBarLive, id: "status-bar", sticky: true)}
+        {live_render(@socket, JackWeb.StatusBarLive,
+          id: "status-bar",
+          sticky: true,
+          session: %{"current_scope" => @current_scope}
+        )}
       <% end %>
 
       <.flash_group flash={@flash} />

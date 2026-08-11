@@ -3,6 +3,8 @@ defmodule Jack.Media.RipInspector do
   Inspects completed rip files and extracts display-oriented video metadata.
   """
 
+  alias Jack.Ripper.CommandRunner
+
   require Logger
 
   @spec inspect_output(String.t()) :: {:ok, map()} | {:error, term()}
@@ -35,19 +37,50 @@ defmodule Jack.Media.RipInspector do
 
   @spec find_playable_file(String.t()) :: {:ok, String.t()} | {:error, term()}
   def find_playable_file(output_path) when is_binary(output_path) do
-    case Path.join(output_path, "*.mkv") |> Path.wildcard() |> Enum.sort() do
-      [file_path | _] -> {:ok, file_path}
-      [] -> {:error, :file_not_found}
+    with {:ok, entries} <- File.ls(output_path) do
+      files =
+        entries
+        |> Enum.filter(&String.ends_with?(&1, ".mkv"))
+        |> Enum.map(&Path.join(output_path, &1))
+        |> Enum.filter(&regular_nonempty_file?/1)
+
+      case files do
+        [file_path] -> {:ok, file_path}
+        [] -> {:error, :file_not_found}
+        _ -> {:error, :multiple_mkv_files}
+      end
     end
   end
 
+  defp regular_nonempty_file?(path) do
+    match?({:ok, %File.Stat{type: :regular, size: size}} when size > 0, File.lstat(path))
+  end
+
   defp inspect_file(file_path) do
-    case System.cmd("ffprobe", ffprobe_args(file_path), stderr_to_stdout: true) do
-      {output, 0} -> decode_ffprobe_output(output)
-      {output, exit_code} -> {:error, {:ffprobe_failed, exit_code, output}}
+    ffprobe = Application.get_env(:jack, :ffprobe, [])
+
+    case CommandRunner.run(Keyword.fetch!(ffprobe, :executable), ffprobe_args(file_path),
+           timeout: Keyword.fetch!(ffprobe, :timeout)
+         ) do
+      {:ok, output, 0} ->
+        case decode_ffprobe_output(output) do
+          {:ok, %{encoding: encoding, resolution: resolution} = metadata}
+          when is_binary(encoding) and is_binary(resolution) ->
+            {:ok, metadata}
+
+          {:ok, _metadata} ->
+            {:error, :ffprobe_incomplete_metadata}
+
+          error ->
+            error
+        end
+
+      {:ok, output, exit_code} ->
+        {:error, {:ffprobe_failed, exit_code, output}}
+
+      {:error, reason} ->
+        {:error, {:ffprobe_failed, reason}}
     end
-  rescue
-    error in ErlangError -> {:error, {:ffprobe_unavailable, error.original}}
   end
 
   defp ffprobe_args(file_path) do

@@ -54,12 +54,15 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.CurrentProgre
           &%{&1 | current_task: task_name}
         )
 
-      _ ->
-        ensure_operation_registered!(state, drive_index, :info)
+      operation when operation in [:info, :rip] ->
+        ensure_operation_registered!(state, drive_index, operation)
 
         update_drive_progress(state, drive_index, fn progress ->
           %{progress | current_task: task_name}
         end)
+
+      _ ->
+        state
     end
   end
 

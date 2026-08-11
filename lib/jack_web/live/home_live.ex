@@ -62,7 +62,18 @@ defmodule JackWeb.HomeLive do
   defp rip_stats(rips) do
     %{
       total: length(rips),
-      active: Enum.count(rips, &(&1.status in [:pending, :ripping])),
+      active:
+        Enum.count(
+          rips,
+          &(&1.status in [
+              :pending,
+              :validating_disc,
+              :waiting_for_disc,
+              :ripping,
+              :retrying,
+              :cancelling
+            ])
+        ),
       completed: Enum.count(rips, &(&1.status == :completed)),
       failed: Enum.count(rips, &(&1.status in [:failed, :cancelled]))
     }
@@ -152,11 +163,25 @@ defmodule JackWeb.HomeLive do
             >
               <span class="min-w-0">
                 <span class="block truncate text-sm font-semibold">{rip.disc_name}</span>
-                <span class="block truncate text-xs text-base-content/55">
-                  {rip.title_name || "Untitled"}
+                <span
+                  id={"dashboard-rip-activity-#{rip.id}"}
+                  class="block truncate text-xs text-base-content/55"
+                >
+                  {rip_activity_label(rip)}
                 </span>
               </span>
-              <.badge variant={rip_status_variant(rip.status)} size={:xs}>{rip.status}</.badge>
+              <span class="flex shrink-0 items-center gap-2">
+                <span
+                  :if={is_number(rip_progress(rip))}
+                  id={"dashboard-rip-progress-#{rip.id}"}
+                  class="text-xs text-base-content/55"
+                >
+                  {rip_progress(rip)}%
+                </span>
+                <.badge variant={rip_status_variant(rip.status)} size={:xs}>
+                  {rip_status_label(rip.status)}
+                </.badge>
+              </span>
             </.link>
           </div>
         </div>
@@ -336,6 +361,36 @@ defmodule JackWeb.HomeLive do
   defp rip_status_variant(:completed), do: :success
   defp rip_status_variant(:ripping), do: :info
   defp rip_status_variant(:pending), do: :warning
+  defp rip_status_variant(:validating_disc), do: :warning
+  defp rip_status_variant(:waiting_for_disc), do: :warning
+  defp rip_status_variant(:retrying), do: :info
+  defp rip_status_variant(:cancelling), do: :error
   defp rip_status_variant(:failed), do: :error
   defp rip_status_variant(:cancelled), do: :neutral
+  defp rip_status_variant(_), do: :ghost
+
+  defp rip_status_label(:pending), do: "Pending"
+  defp rip_status_label(:validating_disc), do: "Validating disc"
+  defp rip_status_label(:waiting_for_disc), do: "Waiting for disc"
+  defp rip_status_label(:ripping), do: "Ripping"
+  defp rip_status_label(:retrying), do: "Retrying"
+  defp rip_status_label(:cancelling), do: "Cancelling"
+  defp rip_status_label(:completed), do: "Completed"
+  defp rip_status_label(:failed), do: "Failed"
+  defp rip_status_label(:cancelled), do: "Cancelled"
+  defp rip_status_label(_), do: "Unknown"
+
+  defp rip_activity_label(rip) do
+    task = rip.current_task || rip.overall_task
+    attempt = if rip.current_attempt, do: "Attempt #{rip.current_attempt}", else: nil
+
+    cond do
+      task && attempt -> "#{task} - #{attempt}"
+      task -> task
+      attempt -> attempt
+      true -> rip.title_name || "Untitled"
+    end
+  end
+
+  defp rip_progress(rip), do: rip.overall_progress_percent || rip.current_progress_percent
 end

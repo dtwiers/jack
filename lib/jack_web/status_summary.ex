@@ -4,7 +4,7 @@ defmodule JackWeb.StatusSummary do
   alias Jack.MasterStatus
   alias Jack.Ripper.State, as: RipperState
 
-  def from_master_status(%MasterStatus{} = state) do
+  def from_master_status(%MasterStatus{} = state, rips \\ []) do
     scan_status = state.ripper_state.system.status
     scan_progress = state.ripper_state.system.progress
 
@@ -29,6 +29,7 @@ defmodule JackWeb.StatusSummary do
       encode_label: "No active jobs",
       encode_jobs: []
     }
+    |> Map.merge(rip_summary(rips))
   end
 
   def format_pct(value) when is_float(value) do
@@ -153,4 +154,59 @@ defmodule JackWeb.StatusSummary do
 
   defp normalize_progress(value, max) when is_number(value) and is_number(max),
     do: value / max * 100.0
+
+  defp rip_summary(rips) do
+    active_rip = Enum.find(rips, &active_rip?/1)
+
+    %{
+      active_rip: active_rip,
+      rip_status: if(active_rip, do: active_rip.status, else: :idle),
+      rip_label: rip_label(active_rip),
+      rip_subtext: rip_subtext(active_rip),
+      rip_progress: rip_progress(active_rip),
+      rip_cancellable?: not is_nil(active_rip) and cancellable_rip?(active_rip)
+    }
+  end
+
+  defp active_rip?(rip),
+    do:
+      rip.status in [
+        :pending,
+        :validating_disc,
+        :waiting_for_disc,
+        :ripping,
+        :retrying,
+        :cancelling
+      ]
+
+  defp cancellable_rip?(rip),
+    do: rip.status in [:pending, :validating_disc, :waiting_for_disc, :ripping, :retrying]
+
+  defp rip_label(nil), do: "No active rip"
+
+  defp rip_label(rip) do
+    rip.current_task || rip.overall_task || rip.disc_name || "Rip in progress"
+  end
+
+  defp rip_subtext(nil), do: "Waiting for a queued rip"
+
+  defp rip_subtext(rip) do
+    attempt =
+      if rip.current_attempt,
+        do: "Attempt #{rip.current_attempt}",
+        else: rip_status_label(rip.status)
+
+    "#{rip.disc_name || "Untitled disc"} - #{attempt}"
+  end
+
+  defp rip_progress(nil), do: nil
+  defp rip_progress(rip), do: rip.overall_progress_percent || rip.current_progress_percent
+
+  defp rip_status_label(:pending), do: "Queued"
+  defp rip_status_label(:validating_disc), do: "Validating disc"
+  defp rip_status_label(:waiting_for_disc), do: "Waiting for disc"
+  defp rip_status_label(:ripping), do: "Ripping"
+  defp rip_status_label(:retrying), do: "Retrying"
+  defp rip_status_label(:cancelling), do: "Cancelling"
+  defp rip_status_label(_), do: "Active"
 end

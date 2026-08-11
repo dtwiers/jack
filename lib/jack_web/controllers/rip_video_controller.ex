@@ -12,7 +12,7 @@ defmodule JackWeb.RipVideoController do
         |> put_resp_content_type("video/x-matroska")
         |> send_file(200, file_path)
 
-      {:error, :file_not_found} ->
+      {:error, _reason} ->
         conn
         |> put_flash(:error, "Rip file is not available")
         |> redirect(to: ~p"/rips/#{rip.id}")

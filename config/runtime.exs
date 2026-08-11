@@ -33,6 +33,22 @@ if System.get_env("PHX_SERVER") do
 end
 
 if config_env() == :prod do
+  rip_staging_root =
+    System.get_env("JACK_RIP_STAGING_ROOT") ||
+      raise "environment variable JACK_RIP_STAGING_ROOT is missing. It must be an absolute staging path."
+
+  if Path.type(rip_staging_root) != :absolute do
+    raise "JACK_RIP_STAGING_ROOT must be an absolute path."
+  end
+
+  config :jack, :rip, staging_root: rip_staging_root
+
+  config :jack, :makemkv,
+    executable: System.get_env("JACK_MAKEMKVCON_PATH") || "makemkvcon"
+
+  config :jack, :ffprobe,
+    executable: System.get_env("JACK_FFPROBE_PATH") || "ffprobe"
+
   database_url =
     System.get_env("DATABASE_URL") ||
       raise """

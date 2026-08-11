@@ -37,7 +37,7 @@ defmodule Jack.Ripper.CoordinatorScanTest do
     expect(ProcessRunnerMock, :stream, fn _on_port_open,
                                           [
                                             "-r",
-                                            "--message=-stdout",
+                                             "--messages=-stdout",
                                             "--progress=-stdout",
                                             "info",
                                             "disc:9999"
@@ -91,7 +91,7 @@ defmodule Jack.Ripper.CoordinatorScanTest do
     expect(ProcessRunnerMock, :stream, fn on_port_open,
                                           [
                                             "-r",
-                                            "--message=-stdout",
+                                             "--messages=-stdout",
                                             "--progress=-stdout",
                                             "info",
                                             "disc:9999"
@@ -144,5 +144,15 @@ defmodule Jack.Ripper.CoordinatorScanTest do
                    1_000
 
     assert MasterStatus.get_state().ripper_state.system.status == :cancelled
+  end
+
+  test "coordinator does not start an optical operation while the global lock is held" do
+    assert MasterStatus.try_acquire_optical_lock(:validation) == :ok
+
+    task = Coordinator.info(0)
+
+    assert %Task{} = task
+    assert Task.await(task, 1_000) == {:error, :optical_lock_unavailable}
+    assert MasterStatus.get_state().active_ripper_operations == %{}
   end
 end

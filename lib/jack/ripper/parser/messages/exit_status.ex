@@ -21,43 +21,30 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.ExitStatus do
 
   def apply(%ExitStatus{code: 0}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for ExitStatus"
-
-    update_in(
-      state,
-      [
-        Access.key(:system),
-        Access.key(:drives, []),
-        Access.at(drive_index)
-      ],
-      fn
-        nil -> %State.Drive{index: drive_index, status: :not_attached}
-        drive -> %{drive | operation: nil}
-      end
-    )
+    clear_drive_operation(state, drive_index)
   end
 
   def apply(%ExitStatus{code: code}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for ExitStatus"
     error_msg = "makemkvcon exited with code #{code}"
 
-    state
-    |> update_in(
-      [
-        Access.key(:system),
-        Access.key(:errors, [])
-      ],
-      fn errors -> [error_msg | errors] end
-    )
-    |> update_in(
-      [
-        Access.key(:system),
-        Access.key(:drives, []),
-        Access.at(drive_index)
-      ],
-      fn
-        nil -> %State.Drive{index: drive_index, status: :not_attached}
-        drive -> %{drive | operation: nil}
-      end
-    )
+    state =
+      update_in(
+        state,
+        [
+          Access.key(:system),
+          Access.key(:errors, [])
+        ],
+        fn errors -> [error_msg | errors] end
+      )
+
+    clear_drive_operation(state, drive_index)
+  end
+
+  defp clear_drive_operation(state, drive_index) do
+    case State.get_drive_by_index(state, drive_index) do
+      nil -> state
+      _drive -> State.update_drive_by_index(state, drive_index, &%{&1 | operation: nil})
+    end
   end
 end

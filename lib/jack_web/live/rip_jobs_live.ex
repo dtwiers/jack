@@ -12,7 +12,10 @@ defmodule JackWeb.RipJobsLive do
       Media.subscribe_rips(socket.assigns.current_scope)
     end
 
-    {:ok, load_jobs(socket, :all)}
+    {:ok,
+     socket
+     |> stream_configure(:rip_jobs, dom_id: fn rip -> "rip-job-card-#{rip.id}" end)
+     |> load_jobs(:all)}
   end
 
   @impl true
@@ -46,7 +49,7 @@ defmodule JackWeb.RipJobsLive do
                 <.stat_card label="All jobs" value={length(@jobs)} accent="text-primary" />
                 <.stat_card
                   label="In progress"
-                  value={status_count(@jobs, [:pending, :ripping])}
+                  value={status_count(@jobs, active_statuses())}
                   accent="text-info"
                 />
                 <.stat_card
@@ -89,14 +92,14 @@ defmodule JackWeb.RipJobsLive do
               </div>
 
               <p class="text-sm text-base-content/60">
-                Showing {length(@visible_jobs)} of {length(@jobs)} jobs
+                Showing {@visible_count} of {length(@jobs)} jobs
               </p>
             </div>
           </div>
         </section>
 
         <section
-          :if={@visible_jobs == []}
+          :if={@visible_count == 0}
           id="rip-jobs-empty"
           class="rounded-xl border border-dashed border-base-300 bg-base-100/80 px-6 py-14 text-center shadow-sm"
         >
@@ -116,11 +119,11 @@ defmodule JackWeb.RipJobsLive do
           </div>
         </section>
 
-        <section :if={@visible_jobs != []} class="space-y-4">
-          <div id="rip-jobs-cards" class="grid gap-4">
-            <%= for job <- @visible_jobs do %>
+        <section :if={@visible_count > 0} class="space-y-4">
+          <div id="rip-jobs-cards" phx-update="stream" class="grid gap-4">
+            <%= for {id, job} <- @streams.rip_jobs do %>
               <article
-                id={"rip-job-card-#{job.id}"}
+                id={id}
                 class="overflow-hidden rounded-[1.75rem] border border-base-300 bg-base-100 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-base-content/5"
               >
                 <div class="border-b border-base-300/80 bg-[linear-gradient(135deg,_color-mix(in_oklab,_var(--color-primary)_9%,_transparent)_0%,_transparent_70%)] px-5 py-4">
@@ -157,6 +160,40 @@ defmodule JackWeb.RipJobsLive do
                       <.icon name="hero-eye" class="size-4" /> View
                     </.link>
                     <.button
+                      :if={job.status == :waiting_for_disc}
+                      id={"rip-job-check-again-#{job.id}"}
+                      variant={:outline}
+                      color={:primary}
+                      size={:sm}
+                      phx-click="check_again"
+                      phx-value-rip-id={job.id}
+                    >
+                      <.icon name="hero-arrow-path" class="size-4" /> Check again
+                    </.button>
+                    <.button
+                      :if={cancellable?(job.status)}
+                      id={"rip-job-cancel-#{job.id}"}
+                      variant={:outline}
+                      color={:error}
+                      size={:sm}
+                      phx-click="cancel_rip"
+                      phx-value-rip-id={job.id}
+                    >
+                      <.icon name="hero-x-mark" class="size-4" /> Cancel
+                    </.button>
+                    <.button
+                      :if={retryable?(job.status)}
+                      id={"rip-job-retry-#{job.id}"}
+                      variant={:outline}
+                      color={:primary}
+                      size={:sm}
+                      phx-click="retry_rip"
+                      phx-value-rip-id={job.id}
+                    >
+                      <.icon name="hero-arrow-path" class="size-4" /> Retry
+                    </.button>
+                    <.button
+                      :if={terminal?(job.status)}
                       id={"rip-job-delete-#{job.id}"}
                       variant={:outline}
                       color={:error}
@@ -179,6 +216,26 @@ defmodule JackWeb.RipJobsLive do
                     <.detail_item label="Resolution" value={display_value(job.resolution)} />
                     <.detail_item label="Started" value={format_short_datetime(job.started_at)} />
                     <.detail_item label="Finished" value={format_short_datetime(job.finished_at)} />
+                  </div>
+
+                  <div
+                    :if={active?(job.status)}
+                    id={"rip-job-progress-#{job.id}"}
+                    class="space-y-2 rounded-2xl border border-info/20 bg-info/5 px-4 py-3"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span class="font-medium text-base-content/80">{rip_task(job)}</span>
+                      <span :if={job.current_attempt} class="text-base-content/60">
+                        Attempt {job.current_attempt}
+                      </span>
+                    </div>
+                    <.progress
+                      :if={is_number(rip_progress(job))}
+                      color={:info}
+                      value={rip_progress(job)}
+                      max={100}
+                      class="w-full"
+                    />
                   </div>
 
                   <div class="space-y-2 rounded-2xl border border-base-300/70 bg-base-200/40 px-4 py-3">
@@ -215,9 +272,41 @@ defmodule JackWeb.RipJobsLive do
     {:noreply, assign_jobs(socket, socket.assigns.jobs, selected_filter)}
   end
 
+  def handle_event("check_again", %{"rip-id" => rip_id}, socket) do
+    run_rip_action(
+      socket,
+      rip_id,
+      &Media.check_rip_again(socket.assigns.current_scope, &1),
+      "Rip check requested"
+    )
+  end
+
+  def handle_event("cancel_rip", %{"rip-id" => rip_id}, socket) do
+    run_rip_action(
+      socket,
+      rip_id,
+      &Media.cancel_rip(socket.assigns.current_scope, &1),
+      "Rip cancellation requested"
+    )
+  end
+
+  def handle_event("retry_rip", %{"rip-id" => rip_id}, socket) do
+    run_rip_action(
+      socket,
+      rip_id,
+      &Media.retry_rip(socket.assigns.current_scope, &1),
+      "Rip queued for retry"
+    )
+  end
+
   def handle_event("show_delete_modal", %{"rip-id" => rip_id}, socket) do
-    rip = Media.get_rip!(socket.assigns.current_scope, rip_id)
-    {:noreply, assign(socket, :delete_modal_rip, rip)}
+    case current_rip(socket, rip_id) do
+      %{status: status} = rip when status in [:completed, :failed, :cancelled] ->
+        {:noreply, assign(socket, :delete_modal_rip, rip)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Only terminal rips can be deleted.")}
+    end
   end
 
   @impl true
@@ -228,21 +317,35 @@ defmodule JackWeb.RipJobsLive do
   def handle_info({:deleted, _rip}, socket), do: {:noreply, refresh_jobs(socket)}
 
   def handle_info({:confirm_delete_rip, rip_id}, socket) do
-    rip = Media.get_rip!(socket.assigns.current_scope, rip_id)
-
-    case Media.delete_rip_with_files(socket.assigns.current_scope, rip) do
-      {:ok, _rip} ->
+    case current_rip(socket, rip_id) do
+      nil ->
         {:noreply,
          socket
          |> assign(:delete_modal_rip, nil)
-         |> refresh_jobs()
-         |> put_flash(:info, "Rip deleted")}
+         |> put_flash(:error, "This rip no longer exists.")}
 
-      {:error, {:file_delete_failed, _reason}} ->
-        {:noreply,
-         socket
-         |> assign(:delete_modal_rip, nil)
-         |> put_flash(:error, "Could not delete the rip file. The record was kept.")}
+      rip ->
+        case Media.delete_rip_with_files(socket.assigns.current_scope, rip) do
+          {:ok, _rip} ->
+            {:noreply,
+             socket
+             |> assign(:delete_modal_rip, nil)
+             |> refresh_jobs()
+             |> put_flash(:info, "Rip deleted")}
+
+          {:error, {:file_delete_failed, _reason}} ->
+            {:noreply,
+             socket
+             |> assign(:delete_modal_rip, nil)
+             |> put_flash(:error, "Could not delete the rip file. The record was kept.")}
+
+          {:error, :active_rip} ->
+            {:noreply,
+             socket
+             |> assign(:delete_modal_rip, nil)
+             |> refresh_jobs()
+             |> put_flash(:error, "Only terminal rips can be deleted.")}
+        end
     end
   end
 
@@ -288,12 +391,15 @@ defmodule JackWeb.RipJobsLive do
   end
 
   defp assign_jobs(socket, jobs, selected_filter) do
+    visible_jobs = filter_jobs(jobs, selected_filter)
+
     socket
     |> assign(:filter_options, @filter_options)
     |> assign(:selected_filter, selected_filter)
     |> assign(:jobs, jobs)
-    |> assign(:visible_jobs, filter_jobs(jobs, selected_filter))
+    |> assign(:visible_count, length(visible_jobs))
     |> assign_new(:delete_modal_rip, fn -> nil end)
+    |> stream(:rip_jobs, visible_jobs, reset: true)
   end
 
   defp fetch_jobs(scope) do
@@ -307,7 +413,7 @@ defmodule JackWeb.RipJobsLive do
   defp filter_jobs(jobs, :all), do: jobs
 
   defp filter_jobs(jobs, :in_progress),
-    do: Enum.filter(jobs, &(&1.status in [:pending, :ripping]))
+    do: Enum.filter(jobs, &active?(&1.status))
 
   defp filter_jobs(jobs, filter), do: Enum.filter(jobs, &(&1.status == filter))
 
@@ -328,17 +434,38 @@ defmodule JackWeb.RipJobsLive do
   defp filter_count(jobs, filter), do: jobs |> filter_jobs(filter) |> length()
   defp status_count(jobs, statuses), do: Enum.count(jobs, &(&1.status in statuses))
 
+  defp active_statuses,
+    do: [:pending, :validating_disc, :waiting_for_disc, :ripping, :retrying, :cancelling]
+
+  defp active?(status), do: status in active_statuses()
+  defp terminal?(status), do: status in [:completed, :failed, :cancelled]
+
+  defp cancellable?(status),
+    do: status in [:pending, :validating_disc, :waiting_for_disc, :ripping, :retrying]
+
+  defp retryable?(status), do: status in [:failed, :cancelled]
+
   defp status_label(:pending), do: "Pending"
+  defp status_label(:validating_disc), do: "Validating disc"
+  defp status_label(:waiting_for_disc), do: "Waiting for disc"
   defp status_label(:ripping), do: "Ripping"
+  defp status_label(:retrying), do: "Retrying"
+  defp status_label(:cancelling), do: "Cancelling"
   defp status_label(:completed), do: "Completed"
   defp status_label(:failed), do: "Failed"
   defp status_label(:cancelled), do: "Cancelled"
+  defp status_label(_), do: "Unknown"
 
   defp status_badge_variant(:pending), do: :warning
+  defp status_badge_variant(:validating_disc), do: :warning
+  defp status_badge_variant(:waiting_for_disc), do: :warning
   defp status_badge_variant(:ripping), do: :info
+  defp status_badge_variant(:retrying), do: :info
+  defp status_badge_variant(:cancelling), do: :error
   defp status_badge_variant(:completed), do: :success
   defp status_badge_variant(:failed), do: :error
   defp status_badge_variant(:cancelled), do: :ghost
+  defp status_badge_variant(_), do: :ghost
 
   defp file_badge_variant(true), do: :success
   defp file_badge_variant(false), do: :warning
@@ -357,7 +484,17 @@ defmodule JackWeb.RipJobsLive do
   defp format_hdr(false), do: "SDR"
   defp format_hdr(nil), do: "--"
 
-  defp format_runtime(nil, status) when status in [:pending, :ripping], do: "In progress"
+  defp format_runtime(nil, status)
+       when status in [
+              :pending,
+              :validating_disc,
+              :waiting_for_disc,
+              :ripping,
+              :retrying,
+              :cancelling
+            ],
+       do: "In progress"
+
   defp format_runtime(nil, _status), do: "--"
 
   defp format_runtime(seconds, _status) do
@@ -388,4 +525,33 @@ defmodule JackWeb.RipJobsLive do
     do:
       rip.title_name ||
         if(rip.title_index, do: "Title #{rip.title_index + 1}", else: "Unknown title")
+
+  defp rip_progress(rip), do: rip.overall_progress_percent || rip.current_progress_percent
+
+  defp rip_task(rip) do
+    rip.current_task || rip.overall_task || status_label(rip.status)
+  end
+
+  defp run_rip_action(socket, rip_id, action, success_message) do
+    case current_rip(socket, rip_id) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "This rip no longer exists.")}
+
+      rip ->
+        case action.(rip) do
+          {:ok, _updated_rip} ->
+            {:noreply, socket |> refresh_jobs() |> put_flash(:info, success_message)}
+
+          {:error, _reason} ->
+            {:noreply,
+             socket |> refresh_jobs() |> put_flash(:error, "This action is no longer available.")}
+        end
+    end
+  end
+
+  defp current_rip(socket, rip_id) do
+    with {id, ""} <- Integer.parse(to_string(rip_id)) do
+      Enum.find(socket.assigns.jobs, &(&1.id == id))
+    end
+  end
 end

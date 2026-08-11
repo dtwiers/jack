@@ -4,6 +4,7 @@ defmodule Jack.Ripper.Parser do
   """
 
   NimbleCSV.define(Jack.Ripper.CSVParser, separator: ",", escape: ~S["])
+  require Logger
 
   alias Jack.Ripper.CSVParser
 
@@ -22,10 +23,12 @@ defmodule Jack.Ripper.Parser do
   }
 
   def parse_line({:line, line}), do: parse_line(line)
-  def parse_line({:exit, code}), do: %ExitStatus{code: code}
-  def parse_line({:timeout_exceeded, timeout}), do: %TimeoutExceeded{timeout: timeout}
+  def parse_line({:exit, code}) when is_integer(code), do: %ExitStatus{code: code}
 
-  def parse_line(line) do
+  def parse_line({:timeout_exceeded, timeout}) when is_integer(timeout),
+    do: %TimeoutExceeded{timeout: timeout}
+
+  def parse_line(line) when is_binary(line) do
     line
     |> String.trim()
     |> case do
@@ -39,7 +42,14 @@ defmodule Jack.Ripper.Parser do
         end
     end
   rescue
-    NimbleCSV.ParseError -> nil
+    error ->
+      Logger.warning("Ignoring malformed MakeMKV output: #{Exception.message(error)}")
+      nil
+  end
+
+  def parse_line(record) do
+    Logger.warning("Ignoring unknown MakeMKV output record: #{inspect(record)}")
+    nil
   end
 
   defp parse_message([]), do: nil
@@ -52,7 +62,11 @@ defmodule Jack.Ripper.Parser do
   defp parse_message(["PRGT:" <> _ | _] = parts), do: parse_prgt(parts)
   defp parse_message(["PRGC:" <> _ | _] = parts), do: parse_prgc(parts)
   defp parse_message(["PRGV:" <> _ | _] = parts), do: parse_prgv(parts)
-  defp parse_message(parts), do: {:unknown, parts}
+
+  defp parse_message(parts) do
+    Logger.warning("Ignoring unknown MakeMKV output record: #{inspect(parts)}")
+    nil
+  end
 
   defp parse_drive(["DRV:" <> index, status, _enabled, flags, drive_name, disc_name | rest]) do
     device_name = List.first(rest) || ""
@@ -155,10 +169,13 @@ defmodule Jack.Ripper.Parser do
       current: current_val,
       total: total_val,
       max: max_val,
-      normalized_current: current_val / max_val,
-      normalized_total: total_val / max_val
+      normalized_current: normalize_progress(current_val, max_val),
+      normalized_total: normalize_progress(total_val, max_val)
     }
   end
+
+  defp normalize_progress(_value, 0), do: 0.0
+  defp normalize_progress(value, max), do: value / max
 
   def parse_output(output) when is_binary(output) do
     output

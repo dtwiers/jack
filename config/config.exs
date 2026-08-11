@@ -33,6 +33,20 @@ config :jack,
   ecto_repos: [Jack.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+config :jack, :makemkv,
+  executable: "makemkvcon",
+  timeout: :timer.minutes(5)
+
+config :jack, :ffprobe,
+  executable: "ffprobe",
+  timeout: :timer.seconds(30)
+
+config :jack, :rip,
+  disc_recheck_seconds: :timer.minutes(5),
+  automatic_retry_seconds: :timer.seconds(30),
+  waiting_expiry_seconds: :timer.hours(24),
+  optical_retry_seconds: 5
+
 # Configures the endpoint
 config :jack, JackWeb.Endpoint,
   url: [host: "localhost"],

@@ -2,6 +2,7 @@ defmodule JackWeb.RipDetailLive do
   use JackWeb, :live_view
 
   alias Jack.Media
+  alias Jack.Media.Ripping
   alias Jack.Media.RipInspector
 
   @impl true
@@ -49,15 +50,7 @@ defmodule JackWeb.RipDetailLive do
                 <.link navigate={~p"/rips"} class="btn btn-ghost btn-sm">
                   <.icon name="hero-arrow-left" class="size-4" /> Back
                 </.link>
-                <.button
-                  id="rip-detail-delete"
-                  variant={:outline}
-                  color={:error}
-                  size={:sm}
-                  phx-click="show_delete_modal"
-                >
-                  <.icon name="hero-trash" class="size-4" /> Delete
-                </.button>
+                <.rip_actions rip={@rip} video_path={@video_path} />
               </div>
             </div>
 
@@ -120,8 +113,25 @@ defmodule JackWeb.RipDetailLive do
           </div>
 
           <div class="rounded-[2rem] border border-base-300/70 bg-base-100 px-5 py-5 shadow-sm sm:px-8">
-            <h2 class="text-xl font-semibold">Status details</h2>
+            <h2 class="text-xl font-semibold">Durable status</h2>
             <div class="mt-4 space-y-4">
+              <div id="rip-detail-progress">
+                <p class="text-xs font-semibold uppercase tracking-[0.16em] text-base-content/45">
+                  Task
+                </p>
+                <p class="mt-1 text-sm text-base-content/75">{rip_task(@rip)}</p>
+                <.progress
+                  :if={is_number(rip_progress(@rip))}
+                  color={:info}
+                  value={rip_progress(@rip)}
+                  max={100}
+                  class="mt-3 w-full"
+                />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <.status_item label="Current attempt" value={display_attempt(@rip.current_attempt)} />
+                <.status_item label="Cycle" value={to_string(@rip.cycle_number || 1)} />
+              </div>
               <div>
                 <p class="text-xs font-semibold uppercase tracking-[0.16em] text-base-content/45">
                   Title index
@@ -139,40 +149,108 @@ defmodule JackWeb.RipDetailLive do
             </div>
           </div>
         </section>
+
+        <.attempts_section attempts={@attempts} />
       </div>
 
       <.live_component
+        :if={terminal?(@rip.status)}
         module={JackWeb.Components.DeleteRipModal}
         id="delete-rip-modal"
         rip_id={@rip.id}
         title={rip_title(@rip)}
         show={@show_delete_modal}
       />
+
+      <.rerip_modal :if={@show_rerip_modal} rip={@rip} />
     </Layouts.app>
     """
   end
 
   @impl true
   def handle_event("show_delete_modal", _params, socket) do
-    {:noreply, assign(socket, :show_delete_modal, true)}
+    if terminal?(socket.assigns.rip.status) do
+      {:noreply, assign(socket, :show_delete_modal, true)}
+    else
+      {:noreply, put_flash(socket, :error, "Only terminal rips can be deleted.")}
+    end
+  end
+
+  def handle_event("check_again", _params, socket) do
+    run_action(
+      socket,
+      &Media.check_rip_again(socket.assigns.current_scope, &1),
+      "Rip check requested"
+    )
+  end
+
+  def handle_event("cancel_rip", _params, socket) do
+    run_action(
+      socket,
+      &Media.cancel_rip(socket.assigns.current_scope, &1),
+      "Rip cancellation requested"
+    )
+  end
+
+  def handle_event("retry_rip", _params, socket) do
+    run_action(socket, &Media.retry_rip(socket.assigns.current_scope, &1), "Rip queued for retry")
+  end
+
+  def handle_event("show_rerip_modal", _params, socket) do
+    if socket.assigns.rip.status == :completed do
+      {:noreply, assign(socket, :show_rerip_modal, true)}
+    else
+      {:noreply, put_flash(socket, :error, "Only completed rips can be queued again.")}
+    end
+  end
+
+  def handle_event("close_rerip_modal", _params, socket) do
+    {:noreply, assign(socket, :show_rerip_modal, false)}
+  end
+
+  def handle_event("rerip", _params, socket) do
+    case Media.rerip(socket.assigns.current_scope, socket.assigns.rip) do
+      {:ok, rip} ->
+        {:noreply,
+         socket
+         |> assign(:show_rerip_modal, false)
+         |> put_flash(:info, "New rip queued")
+         |> push_navigate(to: ~p"/rips/#{rip.id}")}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:show_rerip_modal, false)
+         |> load_rip(socket.assigns.rip.id)
+         |> put_flash(:error, "Only completed rips can be queued again.")}
+    end
   end
 
   @impl true
   def handle_info({:confirm_delete_rip, rip_id}, socket) do
-    rip = Media.get_rip!(socket.assigns.current_scope, rip_id)
+    if rip_id == socket.assigns.rip.id do
+      case Media.delete_rip_with_files(socket.assigns.current_scope, socket.assigns.rip) do
+        {:ok, _rip} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Rip deleted")
+           |> push_navigate(to: ~p"/rips")}
 
-    case Media.delete_rip_with_files(socket.assigns.current_scope, rip) do
-      {:ok, _rip} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Rip deleted")
-         |> push_navigate(to: ~p"/rips")}
+        {:error, {:file_delete_failed, _reason}} ->
+          {:noreply,
+           socket
+           |> assign(:show_delete_modal, false)
+           |> put_flash(:error, "Could not delete the rip file. The record was kept.")}
 
-      {:error, {:file_delete_failed, _reason}} ->
-        {:noreply,
-         socket
-         |> assign(:show_delete_modal, false)
-         |> put_flash(:error, "Could not delete the rip file. The record was kept.")}
+        {:error, :active_rip} ->
+          {:noreply,
+           socket
+           |> assign(:show_delete_modal, false)
+           |> load_rip(socket.assigns.rip.id)
+           |> put_flash(:error, "Only terminal rips can be deleted.")}
+      end
+    else
+      {:noreply, socket}
     end
   end
 
@@ -184,6 +262,8 @@ defmodule JackWeb.RipDetailLive do
   def handle_info({:updated, rip}, socket) when rip.id == socket.assigns.rip.id do
     {:noreply, load_rip(socket, rip.id)}
   end
+
+  def handle_info({:created, _rip}, socket), do: {:noreply, socket}
 
   def handle_info({:deleted, rip}, socket) when rip.id == socket.assigns.rip.id do
     {:noreply,
@@ -208,6 +288,166 @@ defmodule JackWeb.RipDetailLive do
     """
   end
 
+  attr :rip, :any, required: true
+  attr :video_path, :string, default: nil
+
+  defp rip_actions(assigns) do
+    ~H"""
+    <.link
+      id="rip-detail-identify"
+      navigate={~p"/ripper/identify?type=new_rip&id=#{@rip.id}"}
+      class="btn btn-outline btn-sm"
+    >
+      <.icon name="hero-tag" class="size-4" /> Identify
+    </.link>
+    <.link
+      :if={@video_path}
+      id="rip-detail-playback"
+      href={~p"/rips/#{@rip.id}/video"}
+      class="btn btn-outline btn-sm"
+    >
+      <.icon name="hero-play" class="size-4" /> Playback
+    </.link>
+    <.button
+      :if={@rip.status == :waiting_for_disc}
+      id="rip-detail-check-again"
+      variant={:outline}
+      color={:primary}
+      size={:sm}
+      phx-click="check_again"
+    >
+      <.icon name="hero-arrow-path" class="size-4" /> Check again
+    </.button>
+    <.button
+      :if={cancellable?(@rip.status)}
+      id="rip-detail-cancel"
+      variant={:outline}
+      color={:error}
+      size={:sm}
+      phx-click="cancel_rip"
+    >
+      <.icon name="hero-x-mark" class="size-4" /> Cancel
+    </.button>
+    <.button
+      :if={retryable?(@rip.status)}
+      id="rip-detail-retry"
+      variant={:outline}
+      color={:primary}
+      size={:sm}
+      phx-click="retry_rip"
+    >
+      <.icon name="hero-arrow-path" class="size-4" /> Retry
+    </.button>
+    <.button
+      :if={@rip.status == :completed}
+      id="rip-detail-rerip"
+      variant={:outline}
+      color={:warning}
+      size={:sm}
+      phx-click="show_rerip_modal"
+    >
+      <.icon name="hero-arrow-uturn-right" class="size-4" /> Rerip
+    </.button>
+    <.button
+      :if={terminal?(@rip.status)}
+      id="rip-detail-delete"
+      variant={:outline}
+      color={:error}
+      size={:sm}
+      phx-click="show_delete_modal"
+    >
+      <.icon name="hero-trash" class="size-4" /> Delete
+    </.button>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :string, required: true
+
+  defp status_item(assigns) do
+    ~H"""
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-[0.16em] text-base-content/45">{@label}</p>
+      <p class="mt-1 text-sm text-base-content/75">{@value}</p>
+    </div>
+    """
+  end
+
+  attr :attempts, :list, required: true
+
+  defp attempts_section(assigns) do
+    ~H"""
+    <section id="rip-attempts" class="rounded-[2rem] border border-base-300/70 bg-base-100 shadow-sm">
+      <div class="border-b border-base-300/80 px-5 py-4 sm:px-8">
+        <h2 class="text-xl font-semibold">Attempts</h2>
+      </div>
+      <div class="divide-y divide-base-300/70">
+        <p
+          :if={@attempts == []}
+          id="rip-attempts-empty"
+          class="px-5 py-8 text-center text-sm text-base-content/55 sm:px-8"
+        >
+          No rip attempts have started yet.
+        </p>
+        <article
+          :for={attempt <- @attempts}
+          id={"rip-attempt-#{attempt.attempt_number}"}
+          class="grid gap-3 px-5 py-4 sm:grid-cols-[auto_1fr_auto] sm:items-center sm:px-8"
+        >
+          <span class="text-sm font-semibold">Attempt {attempt.attempt_number}</span>
+          <span class="min-w-0 text-sm text-base-content/60">
+            Cycle {attempt.cycle_number} - {attempt_status_label(attempt.status)}
+            <span :if={attempt.validation_result}>{" - #{attempt.validation_result}"}</span>
+            <span :if={attempt.error_message} class="block truncate text-error">
+              {attempt.error_message}
+            </span>
+          </span>
+          <span class="text-xs text-base-content/50">
+            {format_runtime(attempt.runtime_seconds, attempt.status)}
+          </span>
+        </article>
+      </div>
+    </section>
+    """
+  end
+
+  attr :rip, :any, required: true
+
+  defp rerip_modal(assigns) do
+    ~H"""
+    <dialog id="rerip-modal" open class="modal">
+      <div class="modal-box max-w-md rounded-[1.5rem] border border-base-300 bg-base-100 shadow-xl">
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <.badge variant={:warning} size={:xs}>Create a new rip</.badge>
+            <h2 class="text-xl font-semibold">Rip this title again?</h2>
+            <p class="text-sm leading-6 text-base-content/70">
+              This keeps the completed rip and queues a separate replacement rip.
+            </p>
+          </div>
+          <p class="rounded-2xl border border-base-300/70 bg-base-200/40 px-4 py-3 text-sm font-medium">
+            {rip_title(@rip)}
+          </p>
+          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <.button id="cancel-rerip" type="button" variant={:ghost} phx-click="close_rerip_modal">
+              Cancel
+            </.button>
+            <.button
+              id="confirm-rerip"
+              type="button"
+              variant={:outline}
+              color={:warning}
+              phx-click="rerip"
+            >
+              <.icon name="hero-arrow-uturn-right" class="size-4" /> Queue rerip
+            </.button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    """
+  end
+
   defp load_rip(socket, id) do
     rip = Media.get_rip!(socket.assigns.current_scope, id)
 
@@ -219,9 +459,11 @@ defmodule JackWeb.RipDetailLive do
 
     socket
     |> assign(:rip, rip)
+    |> assign(:attempts, Ripping.list_attempts(rip.id))
     |> assign(:video_path, video_path)
     |> assign(:file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
     |> assign_new(:show_delete_modal, fn -> false end)
+    |> assign_new(:show_rerip_modal, fn -> false end)
   end
 
   defp rip_title(rip),
@@ -230,15 +472,25 @@ defmodule JackWeb.RipDetailLive do
         if(rip.title_index, do: "Title #{rip.title_index + 1}", else: "Unknown title")
 
   defp status_label(:pending), do: "Pending"
+  defp status_label(:validating_disc), do: "Validating disc"
+  defp status_label(:waiting_for_disc), do: "Waiting for disc"
   defp status_label(:ripping), do: "Ripping"
+  defp status_label(:retrying), do: "Retrying"
+  defp status_label(:cancelling), do: "Cancelling"
   defp status_label(:completed), do: "Completed"
   defp status_label(:failed), do: "Failed"
   defp status_label(:cancelled), do: "Cancelled"
+  defp status_label(_), do: "Unknown"
   defp status_badge_variant(:pending), do: :warning
+  defp status_badge_variant(:validating_disc), do: :warning
+  defp status_badge_variant(:waiting_for_disc), do: :warning
   defp status_badge_variant(:ripping), do: :info
+  defp status_badge_variant(:retrying), do: :info
+  defp status_badge_variant(:cancelling), do: :error
   defp status_badge_variant(:completed), do: :success
   defp status_badge_variant(:failed), do: :error
   defp status_badge_variant(:cancelled), do: :ghost
+  defp status_badge_variant(_), do: :ghost
   defp file_badge_variant(true), do: :success
   defp file_badge_variant(false), do: :warning
   defp hdr_badge_variant(true), do: :primary
@@ -251,7 +503,18 @@ defmodule JackWeb.RipDetailLive do
   defp format_hdr(true), do: "HDR"
   defp format_hdr(false), do: "SDR"
   defp format_hdr(nil), do: "--"
-  defp format_runtime(nil, status) when status in [:pending, :ripping], do: "In progress"
+
+  defp format_runtime(nil, status)
+       when status in [
+              :pending,
+              :validating_disc,
+              :waiting_for_disc,
+              :ripping,
+              :retrying,
+              :cancelling
+            ],
+       do: "In progress"
+
   defp format_runtime(nil, _status), do: "--"
   defp format_runtime(seconds, _status), do: "#{seconds}s"
 
@@ -260,4 +523,34 @@ defmodule JackWeb.RipDetailLive do
 
   defp format_short_datetime(nil), do: "--"
   defp format_short_datetime(datetime), do: Calendar.strftime(datetime, "%b %-d, %Y %H:%M")
+
+  defp terminal?(status), do: status in [:completed, :failed, :cancelled]
+
+  defp cancellable?(status),
+    do: status in [:pending, :validating_disc, :waiting_for_disc, :ripping, :retrying]
+
+  defp retryable?(status), do: status in [:failed, :cancelled]
+
+  defp rip_progress(rip), do: rip.overall_progress_percent || rip.current_progress_percent
+
+  defp rip_task(rip), do: rip.current_task || rip.overall_task || status_label(rip.status)
+
+  defp display_attempt(nil), do: "Not started"
+  defp display_attempt(attempt), do: "Attempt #{attempt}"
+
+  defp attempt_status_label(status),
+    do: status |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  defp run_action(socket, action, success_message) do
+    case action.(socket.assigns.rip) do
+      {:ok, rip} ->
+        {:noreply, socket |> load_rip(rip.id) |> put_flash(:info, success_message)}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> load_rip(socket.assigns.rip.id)
+         |> put_flash(:error, "This action is no longer available.")}
+    end
+  end
 end

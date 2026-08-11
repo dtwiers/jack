@@ -11,16 +11,20 @@ defmodule Jack.Application do
         JackWeb.Telemetry,
         Jack.Repo,
         {DNSCluster, query: Application.get_env(:jack, :dns_cluster_query) || :ignore},
-        {Oban, Application.fetch_env!(:jack, Oban)},
         {Phoenix.PubSub, name: Jack.PubSub},
-        JackWeb.Endpoint,
         {Task.Supervisor, name: Jack.DriveTaskSupervisor},
-        Jack.MasterStatus
+        Jack.MasterStatus,
+        JackWeb.Endpoint
       ]
       |> List.flatten()
 
     opts = [strategy: :one_for_one, name: Jack.Supervisor]
-    Supervisor.start_link(children, opts)
+
+    with {:ok, supervisor} <- Supervisor.start_link(children, opts),
+         :ok <- Jack.Ripper.StartupReconciler.reconcile(),
+         {:ok, _oban} <- Supervisor.start_child(supervisor, {Oban, Application.fetch_env!(:jack, Oban)}) do
+      {:ok, supervisor}
+    end
   end
 
   defp oidc_provider_worker do

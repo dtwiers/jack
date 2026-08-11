@@ -4,6 +4,7 @@ defmodule JackWeb.HomeLiveTest do
   import Phoenix.LiveViewTest
   import Jack.MediaFixtures
 
+  alias Jack.Media.Ripping
   alias Jack.TestSupport.MasterStatus
 
   setup :isolate_master_status
@@ -50,6 +51,25 @@ defmodule JackWeb.HomeLiveTest do
       assert has_element?(view, "#dashboard-rip-#{completed.id}", "Complete Disc")
       assert has_element?(view, "#dashboard-rip-#{failed.id}", "Failed Disc")
       assert has_element?(view, "#dashboard-rip-#{ripping.id}", "Active Disc")
+    end
+
+    test "updates durable task, progress, and attempt details from rip events", %{
+      conn: conn,
+      scope: scope
+    } do
+      {:ok, view, _html} = live(conn, ~p"/")
+      rip = rip_fixture(scope, %{disc_name: "Progress Disc"})
+      assert {:ok, _attempt} = Ripping.begin_attempt(rip.id, "/tmp/rip-#{rip.id}/attempt-1")
+
+      assert {:ok, _rip} =
+               Ripping.record_progress(rip.id, %{
+                 overall_progress_percent: 24,
+                 current_task: "Reading title"
+               })
+
+      assert has_element?(view, "#dashboard-rip-#{rip.id}")
+      assert has_element?(view, "#dashboard-rip-activity-#{rip.id}", "Reading title - Attempt 1")
+      assert has_element?(view, "#dashboard-rip-progress-#{rip.id}", "24%")
     end
   end
 

@@ -86,26 +86,7 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.Message do
           opts[:drive_index] ||
             raise "drive_index required for Message operation status updates"
 
-        updated_state =
-          update_in(
-            state,
-            [
-              Access.key(:system),
-              Access.key(:drives, []),
-              Access.at(drive_index)
-            ],
-            fn
-              nil ->
-                %State.Drive{
-                  index: drive_index,
-                  status: :not_attached,
-                  operation: %State.InfoOperation{progress: %State.Progress{}}
-                }
-
-              drive ->
-                %{drive | operation: update_operation(drive.operation, status)}
-            end
-          )
+        updated_state = update_operation_state(state, drive_index, status, opts[:operation])
 
         if status == :error do
           update_in(
@@ -152,4 +133,28 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.Message do
   defp update_operation(_operation, _status) do
     %State.InfoOperation{progress: %State.Progress{}}
   end
+
+  defp update_operation_state(state, _drive_index, _status, :scan), do: state
+
+  defp update_operation_state(state, drive_index, status, kind) do
+    case State.get_drive_by_index(state, drive_index) do
+      nil ->
+        State.SystemScan.add_drive(
+          %State.Drive{
+            index: drive_index,
+            status: :not_attached,
+            operation: operation_for_kind(kind)
+          },
+          state
+        )
+
+      drive ->
+        State.update_drive_by_index(state, drive_index, fn current_drive ->
+          %{current_drive | operation: update_operation(drive.operation, status)}
+        end)
+    end
+  end
+
+  defp operation_for_kind(:rip), do: %State.RipOperation{progress: %State.Progress{}}
+  defp operation_for_kind(_kind), do: %State.InfoOperation{progress: %State.Progress{}}
 end

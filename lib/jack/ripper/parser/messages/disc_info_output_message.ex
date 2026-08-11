@@ -29,16 +29,15 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.DiscInfoOutpu
   def apply(%DiscInfoOutputMessage{count: count}, state, opts) do
     drive_index = opts[:drive_index] || raise "drive_index required for DiscInfoOutputMessage"
 
-    update_in(
-      state,
-      [
-        Access.key(:system),
-        Access.key(:drives, []),
-        Access.at(drive_index),
-        Access.key(:disc, %State.Disc{attributes: %{}, titles: %{}}),
-        Access.key(:attributes, %{})
-      ],
-      &Map.put(&1, :title_count, count)
-    )
+    case State.get_drive_by_index(state, drive_index) do
+      nil ->
+        state
+
+      _drive ->
+        State.update_drive_by_index(state, drive_index, fn drive ->
+          disc = drive.disc || %State.Disc{attributes: %{}, titles: %{}}
+          %{drive | disc: %{disc | attributes: Map.put(disc.attributes, :title_count, count)}}
+        end)
+    end
   end
 end

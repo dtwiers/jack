@@ -3,8 +3,8 @@ defmodule Jack.Ripper.Process do
 
   @behaviour Jack.Ripper.ProcessAPI
   @behaviour Jack.Ripper.ProcessRunner
-  @timeout 15_000
-  @binary_name "makemkvcon"
+  @default_timeout 15_000
+  @default_binary_name "makemkvcon"
 
   @impl true
   def stream(args) do
@@ -17,7 +17,7 @@ defmodule Jack.Ripper.Process do
       fn ->
         port = open_port(args)
         on_port_open.(port)
-        {:running, port, ""}
+        {:running, port, "", timeout()}
       end,
       &handle_messages/1,
       &dispose_port/1
@@ -31,7 +31,7 @@ defmodule Jack.Ripper.Process do
   end
 
   defp open_port(args) do
-    executable = System.find_executable(@binary_name) || @binary_name
+    executable = configured_executable()
 
     Port.open({:spawn_executable, executable}, [
       :binary,
@@ -41,13 +41,13 @@ defmodule Jack.Ripper.Process do
     ])
   end
 
-  defp handle_messages({:running, port, buffer}) do
+  defp handle_messages({:running, port, buffer, timeout}) do
     receive do
       {^port, {:data, {:noeol, data}}} ->
-        {[], {:running, port, buffer <> data}}
+        {[], {:running, port, buffer <> data, timeout}}
 
       {^port, {:data, {:eol, line}}} ->
-        {[{:line, buffer <> line}], {:running, port, ""}}
+        {[{:line, buffer <> line}], {:running, port, "", timeout}}
 
       {^port, {:exit_status, code}} ->
         {
@@ -58,18 +58,38 @@ defmodule Jack.Ripper.Process do
           {:done, port}
         }
     after
-      @timeout ->
-        {[{:timeout_exceeded, @timeout}], {:done, port}}
+      timeout ->
+        {[{:timeout_exceeded, timeout}], {:done, port}}
     end
   end
 
   defp handle_messages({:done, port}), do: {:halt, {:done, port}}
 
-  defp dispose_port({:running, port, _buffer}) do
+  defp dispose_port({:running, port, _buffer, _timeout}) do
     if Port.info(port), do: Port.close(port)
   end
 
   defp dispose_port({:done, port}) do
     if Port.info(port), do: Port.close(port)
+  end
+
+  defp configured_executable do
+    config_value(
+      :executable,
+      System.find_executable(@default_binary_name) || @default_binary_name
+    )
+  end
+
+  defp timeout do
+    case config_value(:timeout, @default_timeout) do
+      timeout when is_integer(timeout) and timeout > 0 -> timeout
+      _ -> @default_timeout
+    end
+  end
+
+  defp config_value(key, default) do
+    :jack
+    |> Application.get_env(:makemkv, [])
+    |> Keyword.get(key, default)
   end
 end

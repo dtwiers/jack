@@ -8,74 +8,58 @@ defmodule Jack.Ripper.Coordinator do
   alias Jack.Ripper.ProcessRunner
   require Logger
 
-  @scan_prelude ~w(-r --message=-stdout --progress=-stdout)
+  @scan_prelude ~w(-r --messages=-stdout --progress=-stdout)
   @noscan_prelude @scan_prelude ++ ["--noscan"]
 
   def scan do
     args = @scan_prelude ++ ["info", "disc:9999"]
     Logger.info("Starting full scan on drive 9999")
 
-    Task.Supervisor.async(Jack.DriveTaskSupervisor, fn ->
-      ProcessRunner.stream(
-        fn port ->
-          MasterStatus.register_ripper_operation(%Operation{
-            kind: :scan,
-            drive_index: 9999,
-            port: port,
-            owner_pid: self()
-          })
-        end,
-        args
-      )
-      |> Stream.map(&Parser.parse_line/1)
-      |> Stream.reject(&is_nil/1)
-      |> Stream.each(&MasterStatus.ripper_log_message(&1, drive_index: 9999, operation: :scan))
-      |> Stream.run()
-
-      case MasterStatus.get_state().ripper_state.system.status do
-        :cancelled -> MasterStatus.complete_ripper_operation(:scan)
-        _ -> MasterStatus.complete_scan()
-      end
-    end)
+    start_operation(:scan, 9999, args)
   end
 
   def info(drive_index) do
     args = @noscan_prelude ++ ["info", "disc:#{drive_index}"]
     Logger.info("Starting info scan on drive #{drive_index}")
 
-    Task.Supervisor.async(Jack.DriveTaskSupervisor, fn ->
-      ProcessRunner.stream(
-        fn port ->
-          MasterStatus.register_ripper_operation(%Operation{
-            kind: :info,
-            drive_index: drive_index,
-            port: port,
-            owner_pid: self()
-          })
-        end,
-        args
-      )
-      |> Stream.map(&Parser.parse_line/1)
-      |> Stream.reject(&is_nil/1)
-      |> Stream.reject(&drive_scan?/1)
-      |> Stream.each(
-        &MasterStatus.ripper_log_message(&1, drive_index: drive_index, operation: :info)
-      )
-      |> Stream.run()
-
-      MasterStatus.complete_ripper_operation(:info)
-    end)
+    start_operation(:info, drive_index, args)
   end
 
   def rip(drive_index, title_index, output_dir) do
     args = @noscan_prelude ++ ["mkv", "disc:#{drive_index}", "#{title_index}", "#{output_dir}"]
     Logger.info("Starting rip on drive #{drive_index}, title #{title_index} to #{output_dir}")
 
+    start_operation(:rip, drive_index, args)
+  end
+
+  defp start_operation(kind, drive_index, args) do
+    operation_id = make_ref()
+
     Task.Supervisor.async(Jack.DriveTaskSupervisor, fn ->
+      case MasterStatus.try_acquire_optical_lock(operation_id) do
+        :ok ->
+          try do
+            kind
+            |> stream_operation(drive_index, operation_id, args)
+            |> Stream.run()
+          after
+            complete_operation(kind, operation_id)
+            MasterStatus.release_optical_lock(operation_id)
+          end
+
+        {:error, :busy} ->
+          {:error, :optical_lock_unavailable}
+      end
+    end)
+  end
+
+  defp stream_operation(kind, drive_index, operation_id, args) do
+    stream =
       ProcessRunner.stream(
         fn port ->
           MasterStatus.register_ripper_operation(%Operation{
-            kind: :rip,
+            id: operation_id,
+            kind: kind,
             drive_index: drive_index,
             port: port,
             owner_pid: self()
@@ -85,15 +69,19 @@ defmodule Jack.Ripper.Coordinator do
       )
       |> Stream.map(&Parser.parse_line/1)
       |> Stream.reject(&is_nil/1)
-      |> Stream.reject(&drive_scan?/1)
-      |> Stream.each(
-        &MasterStatus.ripper_log_message(&1, drive_index: drive_index, operation: :rip)
-      )
-      |> Stream.run()
 
-      MasterStatus.complete_ripper_operation(:rip)
-    end)
+    stream = if kind == :scan, do: stream, else: Stream.reject(stream, &drive_scan?/1)
+
+    Stream.each(
+      stream,
+      &MasterStatus.ripper_log_message(&1, drive_index: drive_index, operation: kind)
+    )
   end
+
+  defp complete_operation(:scan, operation_id), do: MasterStatus.complete_scan(operation_id)
+
+  defp complete_operation(_kind, operation_id),
+    do: MasterStatus.complete_ripper_operation(operation_id)
 
   defp drive_scan?(%DriveScanMessage{}), do: true
   defp drive_scan?(_), do: false

@@ -1,0 +1,57 @@
+defmodule Jack.Ripper.StagingTest do
+  use ExUnit.Case, async: false
+
+  alias Jack.Ripper.Staging
+
+  setup do
+    root = Path.join(System.tmp_dir!(), "jack-staging-#{System.unique_integer([:positive])}")
+    sibling = Path.join(System.tmp_dir!(), "jack-staging-sibling-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(root)
+    File.mkdir_p!(sibling)
+    File.write!(Path.join(sibling, "keep.txt"), "keep")
+    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: root)
+
+    on_exit(fn ->
+      File.rm_rf(root)
+      File.rm_rf(sibling)
+    end)
+
+    %{root: root, sibling: sibling}
+  end
+
+  test "creates and removes only the requested contained rip tree", %{root: root, sibling: sibling} do
+    assert {:ok, attempt_directory} = Staging.prepare_attempt(12, 1)
+    assert attempt_directory == Path.join([root, "rip-12", "attempt-1"])
+
+    file_path = Path.join(attempt_directory, "movie.mkv")
+    File.write!(file_path, "output")
+
+    assert :ok = Staging.valid_file?(12, file_path)
+    assert :ok = Staging.delete_rip_tree(12)
+    refute File.exists?(Path.join(root, "rip-12"))
+    assert File.exists?(Path.join(sibling, "keep.txt"))
+  end
+
+  test "rejects a symlinked rip tree", %{root: root, sibling: sibling} do
+    File.ln_s!(sibling, Path.join(root, "rip-33"))
+
+    assert {:error, :symlink_not_allowed} = Staging.delete_rip_tree(33)
+    assert File.exists?(Path.join(sibling, "keep.txt"))
+  end
+
+  test "rejects a relative configured root" do
+    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: "relative-root")
+
+    assert {:error, :invalid_staging_root} = Staging.prepare_attempt(1, 1)
+  end
+
+  test "rejects a symlinked configured root", %{root: root, sibling: sibling} do
+    linked_root = Path.join(root, "linked-root")
+    File.mkdir_p!(Path.join(sibling, "rip-9"))
+    File.write!(Path.join([sibling, "rip-9", "movie.mkv"]), "output")
+    File.ln_s!(sibling, linked_root)
+    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: linked_root)
+
+    assert {:error, :symlink_not_allowed} = Staging.valid_file?(9, Path.join([linked_root, "rip-9", "movie.mkv"]))
+  end
+end

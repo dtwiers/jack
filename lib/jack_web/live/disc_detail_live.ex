@@ -232,7 +232,7 @@ defmodule JackWeb.DiscDetailLive do
     if title do
       case Media.create_rip_from_disc_title(
              socket.assigns.current_scope,
-             disc.name,
+             disc,
              socket.assigns.drive_index,
              title
            ) do

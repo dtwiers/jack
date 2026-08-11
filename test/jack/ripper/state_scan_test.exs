@@ -2,7 +2,15 @@ defmodule Jack.Ripper.StateScanTest do
   use ExUnit.Case, async: true
 
   alias Jack.Ripper.Parser
-  alias Jack.Ripper.Parser.Messages.{CurrentProgressTitle, ProgressBarValues, TotalProgressTitle}
+
+  alias Jack.Ripper.Parser.Messages.{
+    CurrentProgressTitle,
+    DiscInfoOutputMessage,
+    ExitStatus,
+    ProgressBarValues,
+    TotalProgressTitle
+  }
+
   alias Jack.Ripper.State
   alias Jack.Ripper.State.Drive
   alias Jack.Ripper.State.Progress
@@ -367,6 +375,99 @@ defmodule Jack.Ripper.StateScanTest do
           drive
         end
       end)
+    end
+  end
+
+  describe "parser and operation progress safety" do
+    test "ignores unknown and malformed output records" do
+      assert Parser.parse_line("UNRECOGNIZED:1,2,3") == nil
+      assert Parser.parse_line("DRV:not-an-index,1,0,0,drive,disc") == nil
+    end
+
+    test "parses zero-max progress without dividing by zero" do
+      assert %ProgressBarValues{current: 10, total: 20, max: 0} =
+               progress = Parser.parse_line("PRGV:10,20,0")
+
+      assert progress.normalized_current == 0.0
+      assert progress.normalized_total == 0.0
+    end
+
+    test "rip operation progress reducers update the registered rip operation" do
+      state =
+        %State{
+          system: %State.SystemScan{
+            drives: [
+              %Drive{index: 0, status: :open},
+              %Drive{
+                index: 7,
+                status: :open,
+                operation: %State.RipOperation{progress: %Progress{}}
+              }
+            ]
+          }
+        }
+
+      updated_state =
+        state
+        |> then(fn state ->
+          State.reduce(%TotalProgressTitle{code: 5018, id: 0, name: "Overall"}, state,
+            drive_index: 7,
+            operation: :rip
+          )
+        end)
+        |> then(fn state ->
+          State.reduce(%CurrentProgressTitle{code: 5018, id: 0, name: "Current"}, state,
+            drive_index: 7,
+            operation: :rip
+          )
+        end)
+        |> then(fn state ->
+          State.reduce(%ProgressBarValues{current: 1, total: 2, max: 4}, state,
+            drive_index: 7,
+            operation: :rip
+          )
+        end)
+
+      assert %Progress{
+               overall_task: "Overall",
+               current_task: "Current",
+               current_progress: 1,
+               total_progress: 2,
+               max: 4
+             } = State.get_drive_by_index(updated_state, 7).operation.progress
+    end
+
+    test "reducers target drive indexes rather than their positions in the drive list" do
+      state =
+        %State{
+          system: %State.SystemScan{
+            drives: [
+              %Drive{index: 0, status: :open},
+              %Drive{
+                index: 7,
+                status: :open,
+                disc: %State.Disc{attributes: %{}, titles: %{}},
+                operation: %State.InfoOperation{progress: %Progress{}}
+              }
+            ]
+          }
+        }
+
+      updated_state =
+        state
+        |> then(fn state ->
+          State.reduce(%DiscInfoOutputMessage{count: 3}, state,
+            drive_index: 7,
+            operation: :info
+          )
+        end)
+        |> then(fn state ->
+          State.reduce(%ExitStatus{code: 0}, state, drive_index: 7, operation: :info)
+        end)
+
+      assert State.get_drive_by_index(updated_state, 0).operation == nil
+      assert State.get_drive_by_index(updated_state, 7).disc.attributes.title_count == 3
+      assert State.get_drive_by_index(updated_state, 7).operation == nil
     end
   end
 end

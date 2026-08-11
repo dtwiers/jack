@@ -99,11 +99,9 @@ defmodule Jack.MediaIdentity do
   Resolves a target record from route action and params.
   """
   def resolve_target(%Scope{} = scope, :ripper_identify, %{"type" => "new_rip", "id" => id}) do
-    case Jack.Repo.get_by(Jack.Media.Rip, id: id, user_id: scope.user.id) do
-      nil ->
-        {:error, :unresolved_target}
+    try do
+      rip = Jack.Media.get_rip!(scope, id)
 
-      rip ->
         default_query =
           rip.title_name || rip.disc_name || Path.basename(rip.file_path || rip.output_path || "")
 
@@ -120,7 +118,9 @@ defmodule Jack.MediaIdentity do
            default_query: default_query,
            current_identity: current_identity,
            return_path: "/rips/#{rip.id}"
-         }}
+          }}
+    rescue
+      Ecto.NoResultsError -> {:error, :unresolved_target}
     end
   end
 

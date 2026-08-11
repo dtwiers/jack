@@ -2,23 +2,45 @@ defmodule JackWeb.StatusBarLive do
   use JackWeb, :live_view
 
   alias Jack.MasterStatus
+  alias Jack.Media
   alias JackWeb.StatusSummary
   alias Phoenix.PubSub
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
+    current_scope = session["current_scope"]
+
     if connected?(socket) do
       PubSub.subscribe(Jack.PubSub, "master_state")
+
+      if current_scope do
+        Media.subscribe_rips(current_scope)
+      end
     end
 
     state = MasterStatus.get_state()
 
-    {:ok, assign(socket, derive_state(nil, state))}
+    {:ok,
+     socket
+     |> assign(:current_scope, current_scope)
+     |> assign(derive_state(nil, state, list_rips(current_scope)))}
   end
 
   @impl true
   def handle_info(%MasterStatus{} = state, socket) do
-    {:noreply, assign(socket, derive_state(socket.assigns, state))}
+    {:noreply, assign(socket, derive_state(socket.assigns, state, socket.assigns.rips))}
+  end
+
+  def handle_info({event, _rip}, socket) when event in [:created, :updated, :deleted] do
+    {:noreply,
+     assign(
+       socket,
+       derive_state(
+         socket.assigns,
+         MasterStatus.get_state(),
+         list_rips(socket.assigns.current_scope)
+       )
+     )}
   end
 
   @impl true
@@ -28,12 +50,11 @@ defmodule JackWeb.StatusBarLive do
 
   @impl true
   def handle_event("toggle_panel", %{"panel" => panel}, socket) do
-    panel_atom = String.to_existing_atom(panel)
-
-    new_panel =
-      if socket.assigns.open_panel == panel_atom, do: nil, else: panel_atom
-
-    {:noreply, assign(socket, open_panel: new_panel)}
+    case panel do
+      "drive" -> toggle_panel(socket, :drive)
+      "rip" -> toggle_panel(socket, :rip)
+      _ -> {:noreply, socket}
+    end
   end
 
   @impl true
@@ -52,17 +73,50 @@ defmodule JackWeb.StatusBarLive do
     {:noreply, socket}
   end
 
+  @impl true
+  def handle_event("cancel_rip", _params, socket) do
+    case {socket.assigns.current_scope, socket.assigns.active_rip} do
+      {nil, _} ->
+        {:noreply, socket}
+
+      {_scope, nil} ->
+        {:noreply, socket}
+
+      {scope, rip} ->
+        case Media.cancel_rip(scope, rip) do
+          {:ok, _updated_rip} ->
+            {:noreply,
+             assign(
+               socket,
+               derive_state(socket.assigns, MasterStatus.get_state(), list_rips(scope))
+             )}
+
+          {:error, _reason} ->
+            {:noreply, put_flash(socket, :error, "This rip can no longer be cancelled.")}
+        end
+    end
+  end
+
   # ── State Derivation ──────────────────────────────────────────
 
-  defp derive_state(old_state, state) do
+  defp derive_state(old_state, state, rips) do
     old_state = old_state || %{}
-    summary = StatusSummary.from_master_status(state)
+    summary = StatusSummary.from_master_status(state, rips)
 
     summary
     |> Map.merge(%{
-      open_panel: open_panel(old_state, summary.drive_status)
+      open_panel: open_panel(old_state, summary.drive_status),
+      rips: rips
     })
     |> schedule_close_panel(old_state)
+  end
+
+  defp list_rips(nil), do: []
+  defp list_rips(scope), do: Media.list_rips(scope)
+
+  defp toggle_panel(socket, panel) do
+    new_panel = if socket.assigns.open_panel == panel, do: nil, else: panel
+    {:noreply, assign(socket, open_panel: new_panel)}
   end
 
   # ── Flyout auto-open / auto-close ─────────────────────────────
@@ -111,10 +165,14 @@ defmodule JackWeb.StatusBarLive do
           drive_cancellable?={@drive_cancellable?}
         />
       <% end %>
-      <%= if @open_panel == :encode do %>
-        <.encode_flyout
-          encode_status={@encode_status}
-          encode_jobs={@encode_jobs}
+      <%= if @open_panel == :rip do %>
+        <.rip_flyout
+          active_rip={@active_rip}
+          rip_status={@rip_status}
+          rip_label={@rip_label}
+          rip_subtext={@rip_subtext}
+          rip_progress={@rip_progress}
+          rip_cancellable?={@rip_cancellable?}
         />
       <% end %>
       <div class="flex items-center bg-base-300 border-t border-base-content/20">
@@ -130,13 +188,13 @@ defmodule JackWeb.StatusBarLive do
         />
         <div class="w-px h-6 md:h-8 bg-base-content/10 shrink-0" />
         <.bar_section
-          panel={:encode}
+          panel={:rip}
           open_panel={@open_panel}
           icon_name="hero-film"
-          label="Encode"
-          subtext={@encode_label}
-          dot_class="bg-base-content/30"
-          animate_dot?={false}
+          label="Rip"
+          subtext={@rip_subtext}
+          dot_class={rip_dot_class(@rip_status)}
+          animate_dot?={not is_nil(@active_rip)}
           show_spinner?={false}
         />
       </div>
@@ -298,48 +356,68 @@ defmodule JackWeb.StatusBarLive do
     """
   end
 
-  attr :encode_status, :atom, required: true
-  attr :encode_jobs, :list, default: []
+  attr :active_rip, :any, default: nil
+  attr :rip_status, :atom, required: true
+  attr :rip_label, :string, required: true
+  attr :rip_subtext, :string, required: true
+  attr :rip_progress, :any, default: nil
+  attr :rip_cancellable?, :boolean, default: false
 
-  def encode_flyout(assigns) do
+  def rip_flyout(assigns) do
     ~H"""
     <div class="bg-base-200 border-t border-base-content/20 px-3 md:px-6 py-3 md:py-4">
       <div class="max-w-4xl mx-auto">
         <div class="flex items-center justify-between mb-2">
           <div class="flex items-center gap-2">
-            <span class="size-2 rounded-full bg-base-content/30 shrink-0" />
-            <span class="text-sm md:text-base font-semibold">Encode</span>
-            <.badge variant={:ghost} size={:xs}>Idle</.badge>
+            <span class={["size-2 rounded-full shrink-0", rip_dot_class(@rip_status)]} />
+            <span class="text-sm md:text-base font-semibold">Rip</span>
+            <.badge variant={rip_badge_variant(@rip_status)} size={:xs}>
+              {rip_badge_text(@rip_status)}
+            </.badge>
           </div>
           <.button
             variant={:ghost}
             size={:xs}
             circle?
             phx-click="toggle_panel"
-            phx-value-panel="encode"
+            phx-value-panel="rip"
             aria-label="Close panel"
           >
             <.icon name="hero-chevron-down" class="size-3 md:size-3.5" />
           </.button>
         </div>
-        <%= if @encode_jobs == [] do %>
-          <p class="text-sm md:text-base text-base-content/60">No active encode jobs.</p>
-        <% else %>
-          <div
-            :for={job <- @encode_jobs}
-            class="flex items-center gap-3 py-1.5 border-b border-base-content/10 last:border-b-0"
-          >
+        <%= if @active_rip do %>
+          <div id="status-bar-active-rip" class="space-y-3">
             <.link
-              navigate={job[:navigate]}
-              class="flex-1 flex items-center gap-3 text-xs md:text-sm hover:text-primary transition-colors"
+              id="status-bar-rip-link"
+              navigate={~p"/rips/#{@active_rip.id}"}
+              class="flex items-center justify-between gap-3 text-sm font-medium transition-colors hover:text-primary"
             >
-              <span class="truncate">{job[:name]}</span>
-              <span class="text-base-content/50 text-[10px] md:text-xs">
-                {format_pct_display(job[:progress])}%
-              </span>
-              <.icon name="hero-chevron-right" class="size-3 text-base-content/40 shrink-0" />
+              <span class="min-w-0 truncate">{@rip_label}</span>
+              <.icon name="hero-chevron-right" class="size-4 shrink-0 text-base-content/40" />
             </.link>
+            <p class="text-xs text-base-content/60">{@rip_subtext}</p>
+            <div :if={is_number(@rip_progress)} class="flex items-center gap-3">
+              <.progress color={:primary} value={@rip_progress} max={100} class="flex-1" />
+              <span class="w-10 text-right text-xs text-base-content/55">
+                {format_pct_display(@rip_progress)}%
+              </span>
+            </div>
+            <.button
+              :if={@rip_cancellable?}
+              id="cancel-rip-from-status"
+              variant={:outline}
+              color={:error}
+              size={:xs}
+              phx-click="cancel_rip"
+            >
+              <.icon name="hero-x-mark" class="size-3" /> Cancel rip
+            </.button>
           </div>
+        <% else %>
+          <p id="status-bar-no-active-rip" class="text-sm md:text-base text-base-content/60">
+            No active rip jobs.
+          </p>
         <% end %>
       </div>
     </div>
@@ -368,6 +446,32 @@ defmodule JackWeb.StatusBarLive do
   defp drive_badge_text(:cancelled), do: "Cancelled"
   defp drive_badge_text(:error), do: "Error"
   defp drive_badge_text(:idle), do: "Idle"
+
+  defp rip_dot_class(status) when status in [:ripping, :retrying], do: "bg-primary"
+
+  defp rip_dot_class(status) when status in [:pending, :validating_disc, :waiting_for_disc],
+    do: "bg-warning"
+
+  defp rip_dot_class(:cancelling), do: "bg-error"
+  defp rip_dot_class(:idle), do: "bg-base-content/30"
+  defp rip_dot_class(_), do: "bg-base-content/30"
+
+  defp rip_badge_variant(status) when status in [:ripping, :retrying], do: :primary
+
+  defp rip_badge_variant(status) when status in [:pending, :validating_disc, :waiting_for_disc],
+    do: :warning
+
+  defp rip_badge_variant(:cancelling), do: :error
+  defp rip_badge_variant(:idle), do: :ghost
+  defp rip_badge_variant(_), do: :ghost
+
+  defp rip_badge_text(:pending), do: "Queued"
+  defp rip_badge_text(:validating_disc), do: "Validating"
+  defp rip_badge_text(:waiting_for_disc), do: "Waiting"
+  defp rip_badge_text(:ripping), do: "Ripping"
+  defp rip_badge_text(:retrying), do: "Retrying"
+  defp rip_badge_text(:cancelling), do: "Cancelling"
+  defp rip_badge_text(_), do: "Idle"
 
   def format_pct_display(value) when is_float(value) do
     :erlang.float_to_binary(value, [{:decimals, 0}])

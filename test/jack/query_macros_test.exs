@@ -389,12 +389,12 @@ defmodule Jack.QueryMacrosTest do
         Repo,
         from(r in Rip,
           select:
-            sql_jsonb_build_object(%{"id" => r.id, :disc_name => r.disc_name, r.id => r.titles})
+            sql_jsonb_build_object(%{"id" => r.id, :disc_name => r.disc_name, r.id => r.title_snapshot})
         )
       )
 
     assert map_sql ==
-             ~s[SELECT jsonb_build_object('id', r0."id", 'disc_name', r0."disc_name", r0."id", r0."titles") FROM "rips" AS r0]
+             ~s[SELECT jsonb_build_object('id', r0."id", 'disc_name', r0."disc_name", r0."id", r0."title_snapshot") FROM "rips" AS r0]
 
     assert map_args == []
 
@@ -403,12 +403,12 @@ defmodule Jack.QueryMacrosTest do
         :all,
         Repo,
         from(r in Rip,
-          select: sql_jsonb_build_object([{"id", r.id}, {r.disc_name, r.titles}])
+          select: sql_jsonb_build_object([{"id", r.id}, {r.disc_name, r.title_snapshot}])
         )
       )
 
     assert pair_sql ==
-             ~s[SELECT jsonb_build_object('id', r0."id", r0."disc_name", r0."titles") FROM "rips" AS r0]
+             ~s[SELECT jsonb_build_object('id', r0."id", r0."disc_name", r0."title_snapshot") FROM "rips" AS r0]
 
     assert pair_args == []
   end

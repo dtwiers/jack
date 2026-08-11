@@ -2,6 +2,17 @@ defmodule Jack.Media.Rip do
   use Ecto.Schema
   import Ecto.Changeset
 
+  @statuses [
+    :pending,
+    :validating_disc,
+    :waiting_for_disc,
+    :ripping,
+    :retrying,
+    :cancelling,
+    :completed,
+    :failed,
+    :cancelled
+  ]
   @identity_sources [:imdb, :tmdb, :tvdb]
   @identity_media_kinds [:movie, :series, :episode, :season, :special, :extra]
 
@@ -10,10 +21,9 @@ defmodule Jack.Media.Rip do
     field :title_name, :string
     field :output_path, :string
     field :file_path, :string
-    field :status, Ecto.Enum, values: [:pending, :ripping, :completed, :failed, :cancelled]
+    field :status, Ecto.Enum, values: @statuses
     field :drive_index, :integer
     field :title_index, :integer
-    field :titles, :map
     field :error_message, :string
     field :started_at, :utc_datetime
     field :finished_at, :utc_datetime
@@ -27,34 +37,98 @@ defmodule Jack.Media.Rip do
     field :identity_source_id, :string
     field :identity_metadata, :map, default: %{}
     field :identity_locked_at, :utc_datetime
-    field :user_id, :id
+    field :disc_fingerprint, :string
+    field :disc_snapshot, :map
+    field :title_snapshot, :map
+    field :current_progress_percent, :integer
+    field :overall_progress_percent, :integer
+    field :current_task, :string
+    field :overall_task, :string
+    field :current_attempt, :integer
+    field :last_progress_at, :utc_datetime
+    field :waiting_for_disc_since, :utc_datetime
+    field :cycle_number, :integer, default: 1
+    field :active_job_id, :integer
+    belongs_to :created_by_user, Jack.Accounts.User
+    has_many :attempts, Jack.Media.RipAttempt
 
     timestamps(type: :utc_datetime)
   end
 
   @doc false
-  def changeset(rip, attrs, user_scope) do
+  def statuses, do: @statuses
+  def terminal?(status), do: status in [:completed, :failed, :cancelled]
+
+  def creation_changeset(rip, attrs, user_id) do
     rip
     |> cast(attrs, [
       :disc_name,
       :title_name,
       :output_path,
-      :file_path,
       :status,
       :drive_index,
       :title_index,
-      :titles,
+      :disc_fingerprint,
+      :disc_snapshot,
+      :title_snapshot,
+      :identity_source,
+      :identity_source_id,
+      :identity_media_kind,
+      :identity_metadata,
+      :identity_locked_at
+    ])
+    |> validate_required([
+      :disc_name,
+      :status,
+      :drive_index,
+      :title_index,
+      :disc_fingerprint,
+      :disc_snapshot,
+      :title_snapshot
+    ])
+    |> put_change(:created_by_user_id, user_id)
+  end
+
+  def lifecycle_changeset(rip, attrs) do
+    rip
+    |> cast(attrs, [
+      :status,
       :error_message,
       :started_at,
       :finished_at,
       :runtime_seconds,
+      :current_progress_percent,
+      :overall_progress_percent,
+      :current_task,
+      :overall_task,
+      :current_attempt,
+      :last_progress_at,
+      :waiting_for_disc_since,
+      :cycle_number,
+      :active_job_id,
       :encoding,
       :bit_depth,
       :hdr,
-      :resolution
+      :resolution,
+      :file_path
     ])
-    |> validate_required([:disc_name, :output_path, :status, :drive_index, :title_index])
-    |> put_change(:user_id, user_scope.user.id)
+    |> validate_number(:current_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
+    |> validate_number(:overall_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
+    |> validate_number(:current_attempt, greater_than: 0)
+    |> validate_number(:cycle_number, greater_than: 0)
+  end
+
+  def progress_changeset(rip, attrs) do
+    rip
+    |> cast(attrs, [
+      :current_progress_percent,
+      :overall_progress_percent,
+      :current_task,
+      :overall_task,
+      :last_progress_at
+    ])
+    |> validate_number(:current_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
+    |> validate_number(:overall_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
   end
 
   def identity_changeset(rip, attrs) do

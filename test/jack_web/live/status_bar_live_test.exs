@@ -2,8 +2,10 @@ defmodule JackWeb.StatusBarLiveTest do
   use JackWeb.ConnCase
 
   import Phoenix.LiveViewTest
+  import Jack.MediaFixtures
 
   alias Jack.MasterStatus
+  alias Jack.Media
   alias Jack.Ripper.Parser.Messages.Message
 
   setup :isolate_master_status
@@ -24,5 +26,28 @@ defmodule JackWeb.StatusBarLiveTest do
     {:ok, view, _html} = live_isolated(conn, JackWeb.StatusBarLive)
 
     assert has_element?(view, "#cancel-drive-operation")
+  end
+
+  test "subscribes to global rip events and exposes the active rip controls", %{conn: conn} do
+    %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+    {:ok, view, _html} =
+      live_isolated(conn, JackWeb.StatusBarLive, session: %{"current_scope" => scope})
+
+    rip = rip_fixture(scope, %{status: :pending})
+
+    view
+    |> element("button[phx-value-panel='rip']")
+    |> render_click()
+
+    assert has_element?(view, "#status-bar-active-rip")
+    assert has_element?(view, "#status-bar-rip-link[href='/rips/#{rip.id}']")
+    assert has_element?(view, "#cancel-rip-from-status")
+
+    view
+    |> element("#cancel-rip-from-status")
+    |> render_click()
+
+    assert Media.get_rip!(scope, rip.id).status == :cancelled
   end
 end

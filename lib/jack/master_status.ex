@@ -9,7 +9,6 @@ defmodule Jack.MasterStatus do
   """
 
   use GenServer
-  require Logger
   use TypedStruct
 
   alias Jack.Ripper.Operation
@@ -19,8 +18,9 @@ defmodule Jack.MasterStatus do
 
   typedstruct enforce: true do
     field :ripper_state, RipperState.t(), default: RipperState.new()
-    field :active_ripper_operations, %{Operation.kind() => Operation.t()}, default: %{}
+    field :active_ripper_operations, %{Operation.id() => Operation.t()}, default: %{}
     field :encoder_state, map(), default: %{}
+    field :optical_lock, term() | nil, default: nil
   end
 
   @impl true
@@ -41,55 +41,39 @@ defmodule Jack.MasterStatus do
   end
 
   @impl true
-  def handle_cast(
-        {:register_ripper_operation, %Operation{drive_index: drive_index} = operation},
-        state
-      )
-      when is_integer(drive_index) do
-    new_state =
-      state
-      |> put_in(
-        [Access.key(:ripper_state)],
-        ensure_drive_operation(state.ripper_state, drive_index, operation.kind)
-      )
-      |> put_in(
-        [Access.key(:active_ripper_operations)],
-        Map.put(state.active_ripper_operations, operation.kind, operation)
-      )
-
-    {:noreply, new_state}
-  end
-
-  @impl true
   def handle_cast({:register_ripper_operation, %Operation{} = operation}, state) do
-    {:noreply,
-     %{
-       state
-       | active_ripper_operations:
-           Map.put(state.active_ripper_operations, operation.kind, operation)
-     }}
-  end
+    operation = ensure_operation_id(operation)
 
-  @impl true
-  def handle_cast(:complete_scan, state) do
-    new_state =
-      state
-      |> update_in([Access.key(:active_ripper_operations)], &Map.delete(&1, :scan))
-      |> put_in([Access.key(:ripper_state), Access.key(:system), Access.key(:status)], :success)
+    ripper_state =
+      if is_integer(operation.drive_index) do
+        ensure_drive_operation(state.ripper_state, operation.drive_index, operation.kind)
+      else
+        state.ripper_state
+      end
 
-    update_notify(new_state)
-    {:noreply, new_state}
-  end
-
-  @impl true
-  def handle_cast({:complete_ripper_operation, kind}, state) do
     new_state = %{
       state
-      | active_ripper_operations: Map.delete(state.active_ripper_operations, kind)
+      | ripper_state: ripper_state,
+        active_ripper_operations: Map.put(state.active_ripper_operations, operation.id, operation)
     }
 
     update_notify(new_state)
     {:noreply, new_state}
+  end
+
+  @impl true
+  def handle_cast(:complete_scan, state) do
+    {:noreply, complete_scan(state, operation_id_for_kind(state, :scan))}
+  end
+
+  @impl true
+  def handle_cast({:complete_scan, operation_id}, state) do
+    {:noreply, complete_scan(state, operation_id)}
+  end
+
+  @impl true
+  def handle_cast({:complete_ripper_operation, operation_id_or_kind}, state) do
+    {:noreply, complete_ripper_operation(state, operation_id_or_kind)}
   end
 
   @impl true
@@ -99,48 +83,56 @@ defmodule Jack.MasterStatus do
 
   @impl true
   def handle_call(:stop_scan, _from, state) do
-    case Map.get(state.active_ripper_operations, :scan) do
-      nil ->
-        {:reply, :ok, state}
-
-      %Operation{port: port} = operation ->
-        ProcessAPI.kill(port)
-
-        new_state =
-          state
-          |> put_in(
-            [Access.key(:ripper_state), Access.key(:system), Access.key(:status)],
-            :cancelled
-          )
-          |> put_in(
-            [Access.key(:active_ripper_operations)],
-            Map.put(state.active_ripper_operations, :scan, %{operation | status: :cancelled})
-          )
-
-        update_notify(new_state)
-        {:reply, :ok, new_state}
-    end
+    {:reply, :ok, cancel_operation(state, operation_id_for_kind(state, :scan))}
   end
 
   @impl true
-  def handle_call({:stop_ripper_operation, kind}, _from, state) do
-    case Map.get(state.active_ripper_operations, kind) do
-      nil ->
-        {:reply, :ok, state}
+  def handle_call({:stop_ripper_operation, operation_id_or_kind}, _from, state) do
+    {:reply, :ok, cancel_operation(state, operation_id_or_kind)}
+  end
 
-      %Operation{port: port} = operation ->
-        ProcessAPI.kill(port)
+  @impl true
+  def handle_call({:stop_rip, rip_id}, _from, state) do
+    operation_id =
+      Enum.find_value(state.active_ripper_operations, fn
+        {operation_id, %Operation{kind: :rip, rip_id: ^rip_id}} -> operation_id
+        _ -> nil
+      end)
 
-        new_state =
-          put_in(
-            state,
-            [Access.key(:active_ripper_operations)],
-            Map.put(state.active_ripper_operations, kind, %{operation | status: :cancelled})
-          )
+    {:reply, :ok, cancel_operation(state, operation_id)}
+  end
 
-        update_notify(new_state)
-        {:reply, :ok, new_state}
-    end
+  @impl true
+  def handle_call(
+        {:try_acquire_optical_lock, owner},
+        _from,
+        %__MODULE__{optical_lock: nil} = state
+      ) do
+    {:reply, :ok, %{state | optical_lock: owner}}
+  end
+
+  @impl true
+  def handle_call(
+        {:try_acquire_optical_lock, owner},
+        _from,
+        %__MODULE__{optical_lock: owner} = state
+      ) do
+    {:reply, :ok, state}
+  end
+
+  @impl true
+  def handle_call({:try_acquire_optical_lock, _owner}, _from, state) do
+    {:reply, {:error, :busy}, state}
+  end
+
+  @impl true
+  def handle_call({:release_optical_lock, owner}, _from, %__MODULE__{optical_lock: owner} = state) do
+    {:reply, :ok, %{state | optical_lock: nil}}
+  end
+
+  @impl true
+  def handle_call({:release_optical_lock, _owner}, _from, state) do
+    {:reply, :ok, state}
   end
 
   def get_state do
@@ -159,16 +151,32 @@ defmodule Jack.MasterStatus do
     GenServer.cast(__MODULE__, :complete_scan)
   end
 
-  def complete_ripper_operation(kind) do
-    GenServer.cast(__MODULE__, {:complete_ripper_operation, kind})
+  def complete_scan(operation_id) do
+    GenServer.cast(__MODULE__, {:complete_scan, operation_id})
+  end
+
+  def complete_ripper_operation(operation_id_or_kind) do
+    GenServer.cast(__MODULE__, {:complete_ripper_operation, operation_id_or_kind})
   end
 
   def stop_scan do
     GenServer.call(__MODULE__, :stop_scan)
   end
 
-  def stop_ripper_operation(kind) do
-    GenServer.call(__MODULE__, {:stop_ripper_operation, kind})
+  def stop_ripper_operation(operation_id_or_kind) do
+    GenServer.call(__MODULE__, {:stop_ripper_operation, operation_id_or_kind})
+  end
+
+  def stop_rip(rip_id) do
+    GenServer.call(__MODULE__, {:stop_rip, rip_id})
+  end
+
+  def try_acquire_optical_lock(owner) do
+    GenServer.call(__MODULE__, {:try_acquire_optical_lock, owner})
+  end
+
+  def release_optical_lock(owner) do
+    GenServer.call(__MODULE__, {:release_optical_lock, owner})
   end
 
   defp update_notify(state) do
@@ -183,7 +191,15 @@ defmodule Jack.MasterStatus do
 
   defp update_drive_at_index(drives, drive_index, kind) do
     case Enum.find_index(drives, &(&1.index == drive_index)) do
-      nil -> drives
+      nil ->
+        drives ++ [
+          %RipperState.Drive{
+            index: drive_index,
+            status: :not_attached,
+            operation: operation_for_kind(kind)
+          }
+        ]
+
       index -> List.update_at(drives, index, &%{&1 | operation: operation_for_kind(kind)})
     end
   end
@@ -193,5 +209,106 @@ defmodule Jack.MasterStatus do
   defp operation_for_kind(:info),
     do: %RipperState.InfoOperation{progress: %RipperState.Progress{}}
 
+  defp operation_for_kind(:validation),
+    do: %RipperState.InfoOperation{progress: %RipperState.Progress{}}
+
   defp operation_for_kind(_kind), do: nil
+
+  defp ensure_operation_id(%Operation{id: nil} = operation), do: %{operation | id: make_ref()}
+  defp ensure_operation_id(%Operation{} = operation), do: operation
+
+  defp complete_scan(state, operation_id) do
+    {operation, new_state} = remove_operation(state, operation_id)
+
+    new_state =
+      if match?(%Operation{status: :cancelled}, operation) do
+        new_state
+      else
+        put_in(new_state.ripper_state.system.status, :success)
+      end
+
+    update_notify(new_state)
+    new_state
+  end
+
+  defp complete_ripper_operation(state, operation_id_or_kind) do
+    {_operation, new_state} = remove_operation(state, operation_id_or_kind)
+    update_notify(new_state)
+    new_state
+  end
+
+  defp cancel_operation(state, operation_id_or_kind) do
+    case operation_by_id_or_kind(state, operation_id_or_kind) do
+      nil ->
+        state
+
+      {operation_id, %Operation{} = operation} ->
+        if is_port(operation.port), do: ProcessAPI.kill(operation.port)
+
+        new_state = %{
+          state
+          | active_ripper_operations:
+              Map.put(state.active_ripper_operations, operation_id, %{
+                operation
+                | status: :cancelled
+              })
+        }
+
+        new_state =
+          if operation.kind == :scan do
+            put_in(new_state.ripper_state.system.status, :cancelled)
+          else
+            new_state
+          end
+
+        update_notify(new_state)
+        new_state
+    end
+  end
+
+  defp remove_operation(state, operation_id_or_kind) do
+    case operation_by_id_or_kind(state, operation_id_or_kind) do
+      nil ->
+        {nil, state}
+
+      {operation_id, operation} ->
+        ripper_state = clear_drive_operation(state.ripper_state, operation.drive_index)
+
+        {operation,
+         %{
+           state
+           | ripper_state: ripper_state,
+             active_ripper_operations: Map.delete(state.active_ripper_operations, operation_id),
+             optical_lock: release_lock(state.optical_lock, operation_id)
+         }}
+    end
+  end
+
+  defp operation_by_id_or_kind(state, operation_id_or_kind) do
+    case Map.fetch(state.active_ripper_operations, operation_id_or_kind) do
+      {:ok, operation} -> {operation_id_or_kind, operation}
+      :error -> operation_id_for_kind(state, operation_id_or_kind)
+    end
+  end
+
+  defp operation_id_for_kind(state, kind) do
+    Enum.find_value(state.active_ripper_operations, fn
+      {operation_id, %Operation{kind: ^kind}} -> operation_id
+      _ -> nil
+    end)
+  end
+
+  defp clear_drive_operation(ripper_state, drive_index) when is_integer(drive_index) do
+    update_in(ripper_state.system.drives, fn drives ->
+      Enum.map(drives, fn
+        %{index: ^drive_index} = drive -> %{drive | operation: nil}
+        drive -> drive
+      end)
+    end)
+  end
+
+  defp clear_drive_operation(ripper_state, _drive_index), do: ripper_state
+
+  defp release_lock(operation_id, operation_id), do: nil
+  defp release_lock(lock_owner, _operation_id), do: lock_owner
 end
