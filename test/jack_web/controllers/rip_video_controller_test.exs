@@ -7,13 +7,14 @@ defmodule JackWeb.RipVideoControllerTest do
   alias Jack.Accounts.Scope
   alias Jack.Media.Rip
   alias Jack.Ripper.Staging
+  alias Jack.TestSupport.ApplicationEnv
 
   test "serves a validated contained rip video to an authenticated user" do
     user = user_fixture()
     scope = Scope.for_user(user)
     root = Path.join(System.tmp_dir!(), "rip_video_#{System.unique_integer([:positive])}")
     File.mkdir_p!(root)
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: root)
+    ApplicationEnv.put(:jack, :rip, staging_root: root)
     ExUnit.Callbacks.on_exit(fn -> File.rm_rf(root) end)
 
     rip = rip_fixture(scope, %{status: :completed})

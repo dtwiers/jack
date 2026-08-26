@@ -6,6 +6,7 @@ defmodule Jack.MasterStatusTest do
   alias Jack.MasterStatus
   alias Jack.Ripper.Operation
   alias Jack.Ripper.Parser.Messages.Message
+  alias Jack.Ripper.Parser.Messages.ProgressBarValues
   alias Jack.Ripper.ProcessMock
   alias Jack.Ripper.State
 
@@ -81,6 +82,77 @@ defmodule Jack.MasterStatusTest do
     assert_receive %MasterStatus{active_ripper_operations: active_operations}, 1_000
     refute Map.has_key?(active_operations, first_id)
     assert Map.has_key?(active_operations, second_id)
+  end
+
+  test "ignores stale progress after an operation completes" do
+    operation_id = make_ref()
+
+    MasterStatus.register_ripper_operation(%Operation{
+      id: operation_id,
+      kind: :info,
+      drive_index: 0,
+      owner_pid: self()
+    })
+
+    assert %MasterStatus{} = MasterStatus.get_state()
+
+    MasterStatus.complete_ripper_operation(operation_id)
+    assert %MasterStatus{active_ripper_operations: %{}} = MasterStatus.get_state()
+
+    MasterStatus.ripper_log_message(
+      %ProgressBarValues{current: 1, total: 1, max: 1},
+      drive_index: 0,
+      operation: :info,
+      operation_id: operation_id
+    )
+
+    assert %MasterStatus{active_ripper_operations: %{}} = MasterStatus.get_state()
+  end
+
+  test "keeps a newer drive operation when an older operation completes" do
+    info_operation_id = make_ref()
+    validation_operation_id = make_ref()
+
+    MasterStatus.register_ripper_operation(%Operation{
+      id: info_operation_id,
+      kind: :info,
+      drive_index: 0,
+      owner_pid: self()
+    })
+
+    assert %MasterStatus{} = MasterStatus.get_state()
+
+    MasterStatus.register_ripper_operation(%Operation{
+      id: validation_operation_id,
+      kind: :validation,
+      drive_index: 0,
+      owner_pid: self()
+    })
+
+    assert %MasterStatus{} = MasterStatus.get_state()
+
+    MasterStatus.complete_ripper_operation(info_operation_id)
+    assert %MasterStatus{} = MasterStatus.get_state()
+
+    MasterStatus.ripper_log_message(
+      %ProgressBarValues{current: 1, total: 1, max: 1},
+      drive_index: 0,
+      operation: :info,
+      operation_id: validation_operation_id
+    )
+
+    assert %State{
+             system: %{
+               drives: [
+                 %State.Drive{
+                   index: 0,
+                   operation: %State.InfoOperation{
+                     progress: %State.Progress{current_progress: 1, total_progress: 1, max: 1}
+                   }
+                 }
+               ]
+             }
+           } = MasterStatus.get_state().ripper_state
   end
 
   test "optical lock acquisition is global, nonblocking, and owner-specific" do

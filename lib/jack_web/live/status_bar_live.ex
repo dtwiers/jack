@@ -121,10 +121,6 @@ defmodule JackWeb.StatusBarLive do
 
   # ── Flyout auto-open / auto-close ─────────────────────────────
 
-  defp open_panel(nil, drive_status) do
-    if drive_status in [:scanning, :disc_scanning], do: :drive, else: nil
-  end
-
   defp open_panel(old_state, drive_status) do
     if drive_status in [:scanning, :disc_scanning] and
          Map.get(old_state, :drive_status) not in [:scanning, :disc_scanning] do
@@ -133,8 +129,6 @@ defmodule JackWeb.StatusBarLive do
       Map.get(old_state, :open_panel)
     end
   end
-
-  defp schedule_close_panel(%{drive_status: _status} = state, nil), do: state
 
   defp schedule_close_panel(
          %{drive_status: status} = state,
@@ -227,7 +221,7 @@ defmodule JackWeb.StatusBarLive do
     >
       <.icon name={@icon_name} class="size-4 md:size-5 text-base-content/60 shrink-0" />
       <span class="text-xs md:text-sm font-medium">{@label}</span>
-      <span :if={@show_spinner?} class="ml-auto mr-0.5 shrink-0">
+      <span :if={@show_spinner?} id="status-bar-drive-spinner" class="ml-auto mr-0.5 shrink-0">
         <.spinner variant={:ring} color={:primary} size={:xs} />
       </span>
       <span

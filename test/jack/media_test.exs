@@ -50,8 +50,8 @@ defmodule Jack.MediaTest do
       assert :ok = Media.subscribe_rips(other_scope)
 
       assert {:ok, rip} = Media.create_rip(creator_scope, fixture_attrs())
-      assert_receive {:created, %Rip{id: id}}
-      assert id == rip.id
+      rip_id = rip.id
+      assert_receive {:created, %Rip{id: ^rip_id}}
     end
 
     test "allows another authenticated user to lock identity without changing attribution" do

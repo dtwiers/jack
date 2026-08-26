@@ -4,14 +4,17 @@ defmodule Jack.Ripper.Staging do
   def root do
     case Application.get_env(:jack, :rip, []) |> Keyword.get(:staging_root) do
       root when is_binary(root) ->
-        if Path.type(root) == :absolute, do: {:ok, Path.expand(root)}, else: {:error, :invalid_staging_root}
+        if Path.type(root) == :absolute,
+          do: {:ok, Path.expand(root)},
+          else: {:error, :invalid_staging_root}
 
       _ ->
         {:error, :invalid_staging_root}
     end
   end
 
-  def prepare_attempt(rip_id, attempt_number) when is_integer(rip_id) and is_integer(attempt_number) do
+  def prepare_attempt(rip_id, attempt_number)
+      when is_integer(rip_id) and is_integer(attempt_number) do
     with {:ok, root} <- root(),
          :ok <- validate_root(root),
          {:ok, path} <- contained_path(root, rip_id, attempt_number),
@@ -41,7 +44,8 @@ defmodule Jack.Ripper.Staging do
     end
   end
 
-  def validate_attempt_directory(rip_id, directory) when is_integer(rip_id) and is_binary(directory) do
+  def validate_attempt_directory(rip_id, directory)
+      when is_integer(rip_id) and is_binary(directory) do
     with {:ok, staging_root} <- root(),
          :ok <- validate_root(staging_root),
          {:ok, rip_root} <- contained_path(staging_root, rip_id),
@@ -88,7 +92,9 @@ defmodule Jack.Ripper.Staging do
   end
 
   defp contained_path(root, rip_id, attempt_number \\ nil) do
-    parts = [root, "rip-#{rip_id}"] ++ if(attempt_number, do: ["attempt-#{attempt_number}"], else: [])
+    parts =
+      [root, "rip-#{rip_id}"] ++ if(attempt_number, do: ["attempt-#{attempt_number}"], else: [])
+
     path = Path.join(parts) |> Path.expand()
 
     case ensure_contained(root, path) do
@@ -120,20 +126,23 @@ defmodule Jack.Ripper.Staging do
       relative
       |> Path.split()
       |> Enum.reject(&(&1 in [".", "/"]))
-      |> Enum.reduce_while({:ok, root}, fn part, {:ok, current} ->
-        current = Path.join(current, part)
-
-        case File.lstat(current) do
-          {:ok, %File.Stat{type: :symlink}} -> {:halt, {:error, :symlink_not_allowed}}
-          {:ok, _stat} -> {:cont, {:ok, current}}
-          {:error, :enoent} -> {:cont, {:ok, current}}
-          {:error, reason} -> {:halt, {:error, reason}}
-        end
-      end)
-      |> case do
-        {:ok, _current} -> :ok
-        error -> error
-      end
+      |> Enum.reduce_while({:ok, root}, &check_path_component/2)
+      |> normalize_symlink_check()
     end
   end
+
+  defp check_path_component(part, {:ok, current}) do
+    path = Path.join(current, part)
+    check_path_status(path, File.lstat(path))
+  end
+
+  defp check_path_status(_path, {:ok, %File.Stat{type: :symlink}}),
+    do: {:halt, {:error, :symlink_not_allowed}}
+
+  defp check_path_status(path, {:ok, _stat}), do: {:cont, {:ok, path}}
+  defp check_path_status(path, {:error, :enoent}), do: {:cont, {:ok, path}}
+  defp check_path_status(_path, {:error, reason}), do: {:halt, {:error, reason}}
+
+  defp normalize_symlink_check({:ok, _current}), do: :ok
+  defp normalize_symlink_check(error), do: error
 end

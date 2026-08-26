@@ -48,15 +48,29 @@ defmodule Jack.Media.RippingTest do
     now = DateTime.utc_now(:second)
 
     assert {:ok, persisted} =
-             Ripping.record_progress(rip.id, %{current_progress_percent: 10, current_task: "Reading"}, now)
+             Ripping.record_progress(
+               rip.id,
+               %{current_progress_percent: 10, current_task: "Reading"},
+               now
+             )
 
     assert persisted.current_progress_percent == 10
+
     assert {:ok, unchanged} =
-             Ripping.record_progress(rip.id, %{current_progress_percent: 11, current_task: "Reading"}, now)
+             Ripping.record_progress(
+               rip.id,
+               %{current_progress_percent: 11, current_task: "Reading"},
+               now
+             )
 
     assert unchanged.current_progress_percent == 10
+
     assert {:ok, task_changed} =
-             Ripping.record_progress(rip.id, %{current_progress_percent: 11, current_task: "Writing"}, now)
+             Ripping.record_progress(
+               rip.id,
+               %{current_progress_percent: 11, current_task: "Writing"},
+               now
+             )
 
     assert task_changed.current_progress_percent == 11
     assert task_changed.current_task == "Writing"

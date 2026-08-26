@@ -19,7 +19,11 @@ defmodule Jack.Media.RipFingerprintTest do
       segment_map: "00003.m2ts,00004.m2ts"
     }
 
-    assert %{disc_snapshot: disc_snapshot, title_snapshot: title_snapshot, fingerprint: fingerprint} =
+    assert %{
+             disc_snapshot: disc_snapshot,
+             title_snapshot: title_snapshot,
+             fingerprint: fingerprint
+           } =
              RipFingerprint.from_disc_title(disc, title)
 
     assert disc_snapshot == %{

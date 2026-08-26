@@ -12,6 +12,10 @@ if oidc_client_id && oidc_client_secret && oidc_issuer do
   config :jack, Jack.OpenIDProvider, issuer: oidc_issuer
 end
 
+if makemkvcon_path = System.get_env("JACK_MAKEMKVCON_PATH") do
+  config :jack, :makemkv, executable: makemkvcon_path
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -43,11 +47,7 @@ if config_env() == :prod do
 
   config :jack, :rip, staging_root: rip_staging_root
 
-  config :jack, :makemkv,
-    executable: System.get_env("JACK_MAKEMKVCON_PATH") || "makemkvcon"
-
-  config :jack, :ffprobe,
-    executable: System.get_env("JACK_FFPROBE_PATH") || "ffprobe"
+  config :jack, :ffprobe, executable: System.get_env("JACK_FFPROBE_PATH") || "ffprobe"
 
   database_url =
     System.get_env("DATABASE_URL") ||

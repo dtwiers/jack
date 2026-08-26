@@ -11,6 +11,7 @@ defmodule JackWeb.Components.DeleteRipModal do
   attr :title, :string, required: true
   attr :show, :boolean, default: false
 
+  @impl true
   def render(assigns) do
     ~H"""
     <dialog id="delete-rip-modal" class={["modal", @show && "modal-open"]}>

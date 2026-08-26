@@ -112,8 +112,14 @@ defmodule Jack.Media.Rip do
       :resolution,
       :file_path
     ])
-    |> validate_number(:current_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
-    |> validate_number(:overall_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
+    |> validate_number(:current_progress_percent,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 100
+    )
+    |> validate_number(:overall_progress_percent,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 100
+    )
     |> validate_number(:current_attempt, greater_than: 0)
     |> validate_number(:cycle_number, greater_than: 0)
   end
@@ -127,8 +133,14 @@ defmodule Jack.Media.Rip do
       :overall_task,
       :last_progress_at
     ])
-    |> validate_number(:current_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
-    |> validate_number(:overall_progress_percent, greater_than_or_equal_to: 0, less_than_or_equal_to: 100)
+    |> validate_number(:current_progress_percent,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 100
+    )
+    |> validate_number(:overall_progress_percent,
+      greater_than_or_equal_to: 0,
+      less_than_or_equal_to: 100
+    )
   end
 
   def identity_changeset(rip, attrs) do

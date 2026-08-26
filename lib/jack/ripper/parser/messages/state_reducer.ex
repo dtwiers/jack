@@ -3,5 +3,5 @@ defprotocol Jack.Ripper.StateReducer do
   alias Jack.Ripper.State
 
   @spec apply(t, State.t(), keyword()) :: State.t()
-  def apply(message, state, opts \\ [])
+  def apply(message, state, opts)
 end

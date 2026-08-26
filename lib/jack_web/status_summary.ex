@@ -8,7 +8,7 @@ defmodule JackWeb.StatusSummary do
     scan_status = state.ripper_state.system.status
     scan_progress = state.ripper_state.system.progress
 
-    info_operation = state.active_ripper_operations[:info]
+    info_operation = MasterStatus.active_ripper_operation(state, :info)
     info_drive = info_drive(state.ripper_state, info_operation)
     info_progress = info_drive_progress(info_drive)
     info_status = info_op_status(info_operation)

@@ -35,11 +35,13 @@ defmodule Jack.Repo.Migrations.RebuildRipExecution do
     create index(:rips, [:disc_fingerprint, :title_index])
 
     create constraint(:rips, :rips_current_progress_percent_range,
-             check: "current_progress_percent IS NULL OR current_progress_percent BETWEEN 0 AND 100"
+             check:
+               "current_progress_percent IS NULL OR current_progress_percent BETWEEN 0 AND 100"
            )
 
     create constraint(:rips, :rips_overall_progress_percent_range,
-             check: "overall_progress_percent IS NULL OR overall_progress_percent BETWEEN 0 AND 100"
+             check:
+               "overall_progress_percent IS NULL OR overall_progress_percent BETWEEN 0 AND 100"
            )
 
     create constraint(:rips, :rips_current_attempt_positive,
@@ -66,8 +68,14 @@ defmodule Jack.Repo.Migrations.RebuildRipExecution do
 
     create index(:rip_attempts, [:rip_id])
     create unique_index(:rip_attempts, [:rip_id, :attempt_number])
-    create constraint(:rip_attempts, :rip_attempts_attempt_number_positive, check: "attempt_number > 0")
-    create constraint(:rip_attempts, :rip_attempts_cycle_number_positive, check: "cycle_number > 0")
+
+    create constraint(:rip_attempts, :rip_attempts_attempt_number_positive,
+             check: "attempt_number > 0"
+           )
+
+    create constraint(:rip_attempts, :rip_attempts_cycle_number_positive,
+             check: "cycle_number > 0"
+           )
   end
 
   def down do

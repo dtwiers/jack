@@ -29,7 +29,7 @@ defmodule JackWeb.DiscDetailLive do
             </div>
           </div>
         </.card>
-        <.titles_list titles={@disc.titles} />
+        <.titles_list titles={@disc.titles} info_scanning?={@info_scanning?} />
       </div>
     </Layouts.app>
     """
@@ -67,15 +67,21 @@ defmodule JackWeb.DiscDetailLive do
     """
   end
 
+  attr :titles, :map, required: true
+  attr :info_scanning?, :boolean, default: false
+
   defp titles_list(%{titles: titles} = assigns) when titles == %{} do
     ~H"""
     <.card>
       <div class="flex flex-row justify-between items-center">
         No titles found.
         <.button
+          id="scan-for-titles"
           type="button"
           color={:primary}
-          icon_right="hero-chevron-right"
+          icon_right={if(@info_scanning?, do: "", else: "hero-chevron-right")}
+          disabled={@info_scanning?}
+          loading?={@info_scanning?}
           phx-click="start_info"
         >
           Scan for titles
@@ -211,7 +217,8 @@ defmodule JackWeb.DiscDetailLive do
        socket
        |> assign(
          drive_index: drive_index,
-         disc: disc
+         disc: disc,
+         info_scanning?: info_scanning?(state, drive_index)
        )}
     end
   end
@@ -273,9 +280,19 @@ defmodule JackWeb.DiscDetailLive do
         |> put_flash(:error, "Disc no longer available")
         |> push_navigate(to: ~p"/ripper")
       else
-        assign(socket, disc: disc)
+        assign(socket,
+          disc: disc,
+          info_scanning?: info_scanning?(state, socket.assigns.drive_index)
+        )
       end
 
     {:noreply, socket}
+  end
+
+  defp info_scanning?(state, drive_index) do
+    match?(
+      %{drive_index: ^drive_index, status: :running},
+      MasterStatus.active_ripper_operation(state, :info)
+    )
   end
 end

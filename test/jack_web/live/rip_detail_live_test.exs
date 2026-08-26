@@ -9,6 +9,12 @@ defmodule JackWeb.RipDetailLiveTest do
 
   setup :register_and_log_in_user
 
+  test "redirects a missing rip to the rip list", %{conn: conn} do
+    missing_id = 9_999_999
+
+    assert {:error, {_redirect, %{to: "/rips"}}} = live(conn, ~p"/rips/#{missing_id}")
+  end
+
   test "shows durable progress, the current attempt, and attempt history", %{
     conn: conn,
     scope: scope

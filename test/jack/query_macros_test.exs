@@ -389,7 +389,11 @@ defmodule Jack.QueryMacrosTest do
         Repo,
         from(r in Rip,
           select:
-            sql_jsonb_build_object(%{"id" => r.id, :disc_name => r.disc_name, r.id => r.title_snapshot})
+            sql_jsonb_build_object(%{
+              "id" => r.id,
+              :disc_name => r.disc_name,
+              r.id => r.title_snapshot
+            })
         )
       )
 

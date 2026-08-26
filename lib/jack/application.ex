@@ -3,6 +3,8 @@ defmodule Jack.Application do
 
   @moduledoc false
 
+  alias Jack.Ripper.StartupReconciler
+
   @impl true
   def start(_type, _args) do
     children =
@@ -10,6 +12,7 @@ defmodule Jack.Application do
         oidc_provider_worker(),
         JackWeb.Telemetry,
         Jack.Repo,
+        {Oban, Application.fetch_env!(:jack, Oban)},
         {DNSCluster, query: Application.get_env(:jack, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Jack.PubSub},
         {Task.Supervisor, name: Jack.DriveTaskSupervisor},
@@ -21,8 +24,7 @@ defmodule Jack.Application do
     opts = [strategy: :one_for_one, name: Jack.Supervisor]
 
     with {:ok, supervisor} <- Supervisor.start_link(children, opts),
-         :ok <- Jack.Ripper.StartupReconciler.reconcile(),
-         {:ok, _oban} <- Supervisor.start_child(supervisor, {Oban, Application.fetch_env!(:jack, Oban)}) do
+         :ok <- StartupReconciler.reconcile() do
       {:ok, supervisor}
     end
   end

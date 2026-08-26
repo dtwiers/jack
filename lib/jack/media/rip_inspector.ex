@@ -70,9 +70,6 @@ defmodule Jack.Media.RipInspector do
 
           {:ok, _metadata} ->
             {:error, :ffprobe_incomplete_metadata}
-
-          error ->
-            error
         end
 
       {:ok, output, exit_code} ->

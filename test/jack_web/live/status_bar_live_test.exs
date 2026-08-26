@@ -6,6 +6,7 @@ defmodule JackWeb.StatusBarLiveTest do
 
   alias Jack.MasterStatus
   alias Jack.Media
+  alias Jack.Ripper.Operation
   alias Jack.Ripper.Parser.Messages.Message
 
   setup :isolate_master_status
@@ -25,6 +26,23 @@ defmodule JackWeb.StatusBarLiveTest do
 
     {:ok, view, _html} = live_isolated(conn, JackWeb.StatusBarLive)
 
+    assert has_element?(view, "#cancel-drive-operation")
+  end
+
+  test "shows title scan status for an operation keyed by its ID", %{conn: conn} do
+    MasterStatus.register_ripper_operation(%Operation{
+      id: make_ref(),
+      kind: :info,
+      drive_index: 0,
+      owner_pid: self()
+    })
+
+    assert %MasterStatus{active_ripper_operations: active_operations} = MasterStatus.get_state()
+    assert map_size(active_operations) == 1
+
+    {:ok, view, _html} = live_isolated(conn, JackWeb.StatusBarLive)
+
+    assert has_element?(view, "#status-bar-drive-spinner")
     assert has_element?(view, "#cancel-drive-operation")
   end
 

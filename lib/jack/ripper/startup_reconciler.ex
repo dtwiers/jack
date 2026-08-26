@@ -31,7 +31,7 @@ defmodule Jack.Ripper.StartupReconciler do
         reconcile_interrupted_rip(rip)
 
       :waiting_for_disc ->
-        ensure_job(rip, schedule_in: recheck_seconds())
+        ensure_job(rip, schedule_in: div(recheck_ms(), 1000))
 
       status when status in [:pending, :validating_disc, :retrying] ->
         requeue_or_fail(rip)
@@ -82,8 +82,15 @@ defmodule Jack.Ripper.StartupReconciler do
     if active_job?(job_id) do
       :ok
     else
-      scheduled_at = DateTime.add(DateTime.utc_now(:second), Keyword.get(opts, :schedule_in, 0), :second)
-      {:ok, job} = Oban.insert(RipWorker.new(%{rip_id: rip.id}, schedule_in: max(DateTime.diff(scheduled_at, DateTime.utc_now(:second), :second), 0)))
+      scheduled_at =
+        DateTime.add(DateTime.utc_now(:second), Keyword.get(opts, :schedule_in, 0), :second)
+
+      {:ok, job} =
+        Oban.insert(
+          RipWorker.new(%{rip_id: rip.id},
+            schedule_in: max(DateTime.diff(scheduled_at, DateTime.utc_now(:second), :second), 0)
+          )
+        )
 
       {:ok, _rip} = Ripping.set_active_job(rip.id, job.id)
       :ok
@@ -95,12 +102,14 @@ defmodule Jack.Ripper.StartupReconciler do
   defp active_job?(job_id) do
     Repo.exists?(
       from(job in Oban.Job,
-        where: job.id == ^job_id and job.state in ["available", "scheduled", "executing", "retryable"]
+        where:
+          job.id == ^job_id and job.state in ["available", "scheduled", "executing", "retryable"]
       )
     )
   end
 
-  defp recheck_seconds do
-    Application.get_env(:jack, :rip, []) |> Keyword.get(:disc_recheck_seconds, :timer.minutes(5))
+  defp recheck_ms do
+    Application.get_env(:jack, :rip, [])
+    |> Keyword.get(:disc_recheck_ms, :timer.minutes(5))
   end
 end

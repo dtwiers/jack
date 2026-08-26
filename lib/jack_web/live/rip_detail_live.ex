@@ -2,8 +2,8 @@ defmodule JackWeb.RipDetailLive do
   use JackWeb, :live_view
 
   alias Jack.Media
-  alias Jack.Media.Ripping
   alias Jack.Media.RipInspector
+  alias Jack.Media.Ripping
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -449,21 +449,27 @@ defmodule JackWeb.RipDetailLive do
   end
 
   defp load_rip(socket, id) do
-    rip = Media.get_rip!(socket.assigns.current_scope, id)
+    case Media.get_rip(socket.assigns.current_scope, id) do
+      nil ->
+        socket
+        |> put_flash(:error, "The requested rip could not be found.")
+        |> push_navigate(to: ~p"/rips")
 
-    video_path =
-      case Media.playable_file_path(rip) do
-        {:ok, path} -> path
-        _ -> nil
-      end
+      rip ->
+        video_path =
+          case Media.playable_file_path(rip) do
+            {:ok, path} -> path
+            _ -> nil
+          end
 
-    socket
-    |> assign(:rip, rip)
-    |> assign(:attempts, Ripping.list_attempts(rip.id))
-    |> assign(:video_path, video_path)
-    |> assign(:file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
-    |> assign_new(:show_delete_modal, fn -> false end)
-    |> assign_new(:show_rerip_modal, fn -> false end)
+        socket
+        |> assign(:rip, rip)
+        |> assign(:attempts, Ripping.list_attempts(rip.id))
+        |> assign(:video_path, video_path)
+        |> assign(:file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
+        |> assign_new(:show_delete_modal, fn -> false end)
+        |> assign_new(:show_rerip_modal, fn -> false end)
+    end
   end
 
   defp rip_title(rip),

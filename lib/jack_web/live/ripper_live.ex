@@ -16,11 +16,14 @@ defmodule JackWeb.RipperLive do
     scan_status =
       assigns.state.ripper_state.system.status || :not_started
 
+    scan_error = scan_error(assigns.state.ripper_state.system.errors)
+
     assigns =
       assigns
       |> assign(:drives, drives)
       |> assign(:active_drives, active_drives)
       |> assign(:scan_status, scan_status)
+      |> assign(:scan_error, scan_error)
 
     ~H"""
     <Layouts.app
@@ -36,6 +39,7 @@ defmodule JackWeb.RipperLive do
             <p class="text-base-content/70">Scan drives and rip discs to MKV</p>
           </div>
           <.button
+            id="scan-drives"
             phx-click="scan_drives"
             phx-disable-with="Scanning..."
             variant={:active}
@@ -45,6 +49,16 @@ defmodule JackWeb.RipperLive do
           >
             Scan Drives
           </.button>
+        </div>
+
+        <div
+          :if={@scan_status == :error}
+          id="ripper-scan-error"
+          role="alert"
+          class="alert alert-error"
+        >
+          <.icon name="hero-exclamation-circle" class="size-5 shrink-0" />
+          <span>{@scan_error}</span>
         </div>
 
         <div
@@ -101,4 +115,7 @@ defmodule JackWeb.RipperLive do
      socket
      |> assign(:state, state)}
   end
+
+  defp scan_error([message | _]) when is_binary(message), do: message
+  defp scan_error(_), do: "Could not scan drives. Check the MakeMKV installation."
 end

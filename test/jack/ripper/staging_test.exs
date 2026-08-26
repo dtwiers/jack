@@ -2,14 +2,18 @@ defmodule Jack.Ripper.StagingTest do
   use ExUnit.Case, async: false
 
   alias Jack.Ripper.Staging
+  alias Jack.TestSupport.ApplicationEnv
 
   setup do
     root = Path.join(System.tmp_dir!(), "jack-staging-#{System.unique_integer([:positive])}")
-    sibling = Path.join(System.tmp_dir!(), "jack-staging-sibling-#{System.unique_integer([:positive])}")
+
+    sibling =
+      Path.join(System.tmp_dir!(), "jack-staging-sibling-#{System.unique_integer([:positive])}")
+
     File.mkdir_p!(root)
     File.mkdir_p!(sibling)
     File.write!(Path.join(sibling, "keep.txt"), "keep")
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: root)
+    ApplicationEnv.put(:jack, :rip, staging_root: root)
 
     on_exit(fn ->
       File.rm_rf(root)
@@ -19,7 +23,10 @@ defmodule Jack.Ripper.StagingTest do
     %{root: root, sibling: sibling}
   end
 
-  test "creates and removes only the requested contained rip tree", %{root: root, sibling: sibling} do
+  test "creates and removes only the requested contained rip tree", %{
+    root: root,
+    sibling: sibling
+  } do
     assert {:ok, attempt_directory} = Staging.prepare_attempt(12, 1)
     assert attempt_directory == Path.join([root, "rip-12", "attempt-1"])
 
@@ -39,8 +46,20 @@ defmodule Jack.Ripper.StagingTest do
     assert File.exists?(Path.join(sibling, "keep.txt"))
   end
 
+  test "rejects a symlinked attempt directory", %{root: root, sibling: sibling} do
+    rip_root = Path.join(root, "rip-33")
+    attempt_directory = Path.join(rip_root, "attempt-1")
+    File.mkdir_p!(rip_root)
+    File.ln_s!(sibling, attempt_directory)
+
+    assert {:error, :symlink_not_allowed} =
+             Staging.validate_attempt_directory(33, attempt_directory)
+
+    assert File.exists?(Path.join(sibling, "keep.txt"))
+  end
+
   test "rejects a relative configured root" do
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: "relative-root")
+    ApplicationEnv.put(:jack, :rip, staging_root: "relative-root")
 
     assert {:error, :invalid_staging_root} = Staging.prepare_attempt(1, 1)
   end
@@ -50,8 +69,9 @@ defmodule Jack.Ripper.StagingTest do
     File.mkdir_p!(Path.join(sibling, "rip-9"))
     File.write!(Path.join([sibling, "rip-9", "movie.mkv"]), "output")
     File.ln_s!(sibling, linked_root)
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: linked_root)
+    ApplicationEnv.put(:jack, :rip, staging_root: linked_root)
 
-    assert {:error, :symlink_not_allowed} = Staging.valid_file?(9, Path.join([linked_root, "rip-9", "movie.mkv"]))
+    assert {:error, :symlink_not_allowed} =
+             Staging.valid_file?(9, Path.join([linked_root, "rip-9", "movie.mkv"]))
   end
 end

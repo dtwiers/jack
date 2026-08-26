@@ -477,12 +477,10 @@ defmodule JackWeb.RipJobsLive do
   defp display_value(""), do: "--"
   defp display_value(value), do: value
 
-  defp format_bit_depth(nil), do: "--"
   defp format_bit_depth(value), do: "#{value}-bit"
 
   defp format_hdr(true), do: "HDR"
   defp format_hdr(false), do: "SDR"
-  defp format_hdr(nil), do: "--"
 
   defp format_runtime(nil, status)
        when status in [

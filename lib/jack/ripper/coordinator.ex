@@ -38,12 +38,19 @@ defmodule Jack.Ripper.Coordinator do
     Task.Supervisor.async(Jack.DriveTaskSupervisor, fn ->
       case MasterStatus.try_acquire_optical_lock(operation_id) do
         :ok ->
+          register_operation_before_start(kind, drive_index, operation_id)
+
           try do
             kind
             |> stream_operation(drive_index, operation_id, args)
             |> Stream.run()
-          after
+
             complete_operation(kind, operation_id)
+            :ok
+          catch
+            :exit, reason ->
+              report_launch_failure(operation_id, reason)
+          after
             MasterStatus.release_optical_lock(operation_id)
           end
 
@@ -57,13 +64,7 @@ defmodule Jack.Ripper.Coordinator do
     stream =
       ProcessRunner.stream(
         fn port ->
-          MasterStatus.register_ripper_operation(%Operation{
-            id: operation_id,
-            kind: kind,
-            drive_index: drive_index,
-            port: port,
-            owner_pid: self()
-          })
+          MasterStatus.register_ripper_operation(operation(kind, drive_index, operation_id, port))
         end,
         args
       )
@@ -74,8 +75,32 @@ defmodule Jack.Ripper.Coordinator do
 
     Stream.each(
       stream,
-      &MasterStatus.ripper_log_message(&1, drive_index: drive_index, operation: kind)
+      &MasterStatus.ripper_log_message(&1,
+        drive_index: drive_index,
+        operation: kind,
+        operation_id: operation_id
+      )
     )
+  end
+
+  defp report_launch_failure(operation_id, reason) do
+    Logger.error("Could not start makemkvcon: #{inspect(reason)}")
+    MasterStatus.fail_ripper_operation(operation_id, reason)
+    {:error, {:launch_failed, reason}}
+  end
+
+  defp operation(kind, drive_index, operation_id, port \\ nil) do
+    %Operation{
+      id: operation_id,
+      kind: kind,
+      drive_index: drive_index,
+      port: port,
+      owner_pid: self()
+    }
+  end
+
+  defp register_operation_before_start(kind, drive_index, operation_id) do
+    MasterStatus.register_ripper_operation(operation(kind, drive_index, operation_id))
   end
 
   defp complete_operation(:scan, operation_id), do: MasterStatus.complete_scan(operation_id)

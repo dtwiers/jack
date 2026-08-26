@@ -34,22 +34,21 @@ defmodule Jack.MasterStatus do
 
   @impl true
   def handle_cast({:ripper_log_message, message, opts}, state) do
-    new_ripper_state = RipperState.reduce(message, state.ripper_state, opts)
-    new_state = %{state | ripper_state: new_ripper_state}
-    update_notify(new_state)
-    {:noreply, new_state}
+    if active_operation_for_message?(state, opts) do
+      new_ripper_state = RipperState.reduce(message, state.ripper_state, opts)
+      new_state = %{state | ripper_state: new_ripper_state}
+      update_notify(new_state)
+      {:noreply, new_state}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl true
   def handle_cast({:register_ripper_operation, %Operation{} = operation}, state) do
     operation = ensure_operation_id(operation)
 
-    ripper_state =
-      if is_integer(operation.drive_index) do
-        ensure_drive_operation(state.ripper_state, operation.drive_index, operation.kind)
-      else
-        state.ripper_state
-      end
+    ripper_state = ensure_operation_drive(state.ripper_state, operation)
 
     new_state = %{
       state
@@ -74,6 +73,11 @@ defmodule Jack.MasterStatus do
   @impl true
   def handle_cast({:complete_ripper_operation, operation_id_or_kind}, state) do
     {:noreply, complete_ripper_operation(state, operation_id_or_kind)}
+  end
+
+  @impl true
+  def handle_cast({:fail_ripper_operation, operation_id_or_kind, reason}, state) do
+    {:noreply, fail_ripper_operation(state, operation_id_or_kind, reason)}
   end
 
   @impl true
@@ -139,6 +143,13 @@ defmodule Jack.MasterStatus do
     GenServer.call(__MODULE__, :get_state)
   end
 
+  def active_ripper_operation(%__MODULE__{} = state, kind) do
+    Enum.find_value(state.active_ripper_operations, fn
+      {_operation_id, %Operation{kind: ^kind} = operation} -> operation
+      _ -> nil
+    end)
+  end
+
   def register_ripper_operation(%Operation{} = operation) do
     GenServer.cast(__MODULE__, {:register_ripper_operation, operation})
   end
@@ -157,6 +168,10 @@ defmodule Jack.MasterStatus do
 
   def complete_ripper_operation(operation_id_or_kind) do
     GenServer.cast(__MODULE__, {:complete_ripper_operation, operation_id_or_kind})
+  end
+
+  def fail_ripper_operation(operation_id_or_kind, reason) do
+    GenServer.cast(__MODULE__, {:fail_ripper_operation, operation_id_or_kind, reason})
   end
 
   def stop_scan do
@@ -189,18 +204,27 @@ defmodule Jack.MasterStatus do
     end)
   end
 
+  defp ensure_operation_drive(ripper_state, %Operation{drive_index: drive_index, kind: kind})
+       when is_integer(drive_index) and kind in [:info, :validation, :rip] do
+    ensure_drive_operation(ripper_state, drive_index, kind)
+  end
+
+  defp ensure_operation_drive(ripper_state, %Operation{}), do: ripper_state
+
   defp update_drive_at_index(drives, drive_index, kind) do
     case Enum.find_index(drives, &(&1.index == drive_index)) do
       nil ->
-        drives ++ [
-          %RipperState.Drive{
-            index: drive_index,
-            status: :not_attached,
-            operation: operation_for_kind(kind)
-          }
-        ]
+        drives ++
+          [
+            %RipperState.Drive{
+              index: drive_index,
+              status: :not_attached,
+              operation: operation_for_kind(kind)
+            }
+          ]
 
-      index -> List.update_at(drives, index, &%{&1 | operation: operation_for_kind(kind)})
+      index ->
+        List.update_at(drives, index, &%{&1 | operation: operation_for_kind(kind)})
     end
   end
 
@@ -216,6 +240,22 @@ defmodule Jack.MasterStatus do
 
   defp ensure_operation_id(%Operation{id: nil} = operation), do: %{operation | id: make_ref()}
   defp ensure_operation_id(%Operation{} = operation), do: operation
+
+  defp active_operation_for_message?(state, opts) do
+    case Keyword.get(opts, :operation_id) do
+      nil ->
+        true
+
+      operation_id ->
+        case Map.get(state.active_ripper_operations, operation_id) do
+          %Operation{status: :running, drive_index: drive_index} ->
+            drive_index == Keyword.get(opts, :drive_index)
+
+          _ ->
+            false
+        end
+    end
+  end
 
   defp complete_scan(state, operation_id) do
     {operation, new_state} = remove_operation(state, operation_id)
@@ -233,6 +273,25 @@ defmodule Jack.MasterStatus do
 
   defp complete_ripper_operation(state, operation_id_or_kind) do
     {_operation, new_state} = remove_operation(state, operation_id_or_kind)
+    update_notify(new_state)
+    new_state
+  end
+
+  defp fail_ripper_operation(state, operation_id_or_kind, reason) do
+    {_operation, new_state} = remove_operation(state, operation_id_or_kind)
+
+    new_state = %{
+      new_state
+      | ripper_state: %{
+          new_state.ripper_state
+          | system: %{
+              new_state.ripper_state.system
+              | status: :error,
+                errors: [ripper_failure_message(reason) | new_state.ripper_state.system.errors]
+            }
+        }
+    }
+
     update_notify(new_state)
     new_state
   end
@@ -272,13 +331,20 @@ defmodule Jack.MasterStatus do
         {nil, state}
 
       {operation_id, operation} ->
-        ripper_state = clear_drive_operation(state.ripper_state, operation.drive_index)
+        active_ripper_operations = Map.delete(state.active_ripper_operations, operation_id)
+
+        ripper_state =
+          if active_drive_operation?(active_ripper_operations, operation.drive_index) do
+            state.ripper_state
+          else
+            clear_drive_operation(state.ripper_state, operation.drive_index)
+          end
 
         {operation,
          %{
            state
            | ripper_state: ripper_state,
-             active_ripper_operations: Map.delete(state.active_ripper_operations, operation_id),
+             active_ripper_operations: active_ripper_operations,
              optical_lock: release_lock(state.optical_lock, operation_id)
          }}
     end
@@ -309,6 +375,26 @@ defmodule Jack.MasterStatus do
 
   defp clear_drive_operation(ripper_state, _drive_index), do: ripper_state
 
+  defp active_drive_operation?(active_ripper_operations, drive_index)
+       when is_integer(drive_index) do
+    Enum.any?(active_ripper_operations, fn
+      {_operation_id, %Operation{status: :running, drive_index: ^drive_index, kind: kind}}
+      when kind in [:info, :validation, :rip] ->
+        true
+
+      _ ->
+        false
+    end)
+  end
+
+  defp active_drive_operation?(_active_ripper_operations, _drive_index), do: false
+
   defp release_lock(operation_id, operation_id), do: nil
   defp release_lock(lock_owner, _operation_id), do: lock_owner
+
+  defp ripper_failure_message(:enoent) do
+    "makemkvcon executable was not found. Install MakeMKV or set JACK_MAKEMKVCON_PATH."
+  end
+
+  defp ripper_failure_message(reason), do: "makemkvcon could not start: #{inspect(reason)}"
 end

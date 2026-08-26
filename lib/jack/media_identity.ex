@@ -99,29 +99,27 @@ defmodule Jack.MediaIdentity do
   Resolves a target record from route action and params.
   """
   def resolve_target(%Scope{} = scope, :ripper_identify, %{"type" => "new_rip", "id" => id}) do
-    try do
-      rip = Jack.Media.get_rip!(scope, id)
+    rip = Jack.Media.get_rip!(scope, id)
 
-        default_query =
-          rip.title_name || rip.disc_name || Path.basename(rip.file_path || rip.output_path || "")
+    default_query =
+      rip.title_name || rip.disc_name || Path.basename(rip.file_path || rip.output_path || "")
 
-        subtitle = if rip.file_path, do: rip.file_path, else: rip.output_path
-        current_identity = build_current_identity(rip)
+    subtitle = if rip.file_path, do: rip.file_path, else: rip.output_path
+    current_identity = build_current_identity(rip)
 
-        {:ok,
-         %Jack.MediaIdentity.Target{
-           type: :new_rip,
-           id: rip.id,
-           record: rip,
-           title: rip.disc_name,
-           subtitle: subtitle,
-           default_query: default_query,
-           current_identity: current_identity,
-           return_path: "/rips/#{rip.id}"
-          }}
-    rescue
-      Ecto.NoResultsError -> {:error, :unresolved_target}
-    end
+    {:ok,
+     %Jack.MediaIdentity.Target{
+       type: :new_rip,
+       id: rip.id,
+       record: rip,
+       title: rip.disc_name,
+       subtitle: subtitle,
+       default_query: default_query,
+       current_identity: current_identity,
+       return_path: "/rips/#{rip.id}"
+     }}
+  rescue
+    Ecto.NoResultsError -> {:error, :unresolved_target}
   end
 
   def resolve_target(_scope, _action, _params) do

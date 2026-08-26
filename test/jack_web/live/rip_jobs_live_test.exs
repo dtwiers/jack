@@ -5,9 +5,9 @@ defmodule JackWeb.RipJobsLiveTest do
   import Phoenix.LiveViewTest
 
   alias Jack.Media
+  alias Jack.Media.Rip
   alias Jack.Media.Ripping
   alias Jack.Repo
-  alias Jack.Media.Rip
 
   setup :register_and_log_in_user
 

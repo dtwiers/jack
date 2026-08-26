@@ -37,7 +37,7 @@ defmodule Jack.Ripper.CoordinatorScanTest do
     expect(ProcessRunnerMock, :stream, fn _on_port_open,
                                           [
                                             "-r",
-                                             "--messages=-stdout",
+                                            "--messages=-stdout",
                                             "--progress=-stdout",
                                             "info",
                                             "disc:9999"
@@ -82,6 +82,34 @@ defmodule Jack.Ripper.CoordinatorScanTest do
     assert state.ripper_state.system.errors == []
   end
 
+  @tag capture_log: true
+  test "coordinator reports a missing MakeMKV executable" do
+    Phoenix.PubSub.subscribe(Jack.PubSub, "master_state")
+
+    expect(ProcessRunnerMock, :stream, fn _on_port_open,
+                                          [
+                                            "-r",
+                                            "--messages=-stdout",
+                                            "--progress=-stdout",
+                                            "info",
+                                            "disc:9999"
+                                          ] ->
+      exit(:enoent)
+    end)
+
+    task = Coordinator.scan()
+
+    assert Task.await(task, 1_000) == {:error, {:launch_failed, :enoent}}
+
+    assert_receive %MasterStatus{
+                     active_ripper_operations: %{},
+                     ripper_state: %State{system: %{status: :error, errors: [error | _]}}
+                   },
+                   1_000
+
+    assert error =~ "not found"
+  end
+
   test "master status can stop an in-progress scan globally" do
     parent = self()
     caller = self()
@@ -91,7 +119,7 @@ defmodule Jack.Ripper.CoordinatorScanTest do
     expect(ProcessRunnerMock, :stream, fn on_port_open,
                                           [
                                             "-r",
-                                             "--messages=-stdout",
+                                            "--messages=-stdout",
                                             "--progress=-stdout",
                                             "info",
                                             "disc:9999"

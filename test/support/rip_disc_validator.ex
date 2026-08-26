@@ -1,4 +1,6 @@
 defmodule Jack.TestSupport.RipDiscValidator do
+  @moduledoc false
+
   @behaviour Jack.Ripper.DiscValidator
 
   @impl true

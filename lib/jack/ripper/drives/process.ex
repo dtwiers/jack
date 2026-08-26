@@ -74,10 +74,8 @@ defmodule Jack.Ripper.Process do
   end
 
   defp configured_executable do
-    config_value(
-      :executable,
-      System.find_executable(@default_binary_name) || @default_binary_name
-    )
+    executable = config_value(:executable, @default_binary_name)
+    System.find_executable(executable) || executable
   end
 
   defp timeout do

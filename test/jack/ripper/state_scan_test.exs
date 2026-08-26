@@ -379,6 +379,7 @@ defmodule Jack.Ripper.StateScanTest do
   end
 
   describe "parser and operation progress safety" do
+    @tag capture_log: true
     test "ignores unknown and malformed output records" do
       assert Parser.parse_line("UNRECOGNIZED:1,2,3") == nil
       assert Parser.parse_line("DRV:not-an-index,1,0,0,drive,disc") == nil

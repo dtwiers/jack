@@ -3,7 +3,8 @@ defmodule Jack.Ripper.RipWorkerTest do
 
   alias Jack.Media
   alias Jack.Media.Ripping
-  alias Jack.Ripper.RipWorker
+  alias Jack.Ripper.{MakeMKVDiscValidator, RipWorker}
+  alias Jack.TestSupport.{ApplicationEnv, MasterStatus}
 
   import Jack.AccountsFixtures, only: [user_scope_fixture: 0]
   import Mox
@@ -15,10 +16,29 @@ defmodule Jack.Ripper.RipWorkerTest do
     root = Path.join(System.tmp_dir!(), "jack-rip-worker-#{System.unique_integer([:positive])}")
     File.mkdir_p!(root)
 
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip, staging_root: root)
-    Jack.TestSupport.ApplicationEnv.put(:jack, :rip_disc_validator, Jack.TestSupport.RipDiscValidator)
-    Jack.TestSupport.ApplicationEnv.put(:jack, :ripper_process_runner, Jack.Ripper.ProcessRunnerMock)
-    Jack.TestSupport.ApplicationEnv.put(:jack, :ripper_command_runner, Jack.Ripper.CommandRunnerMock)
+    ApplicationEnv.put(
+      :jack,
+      :rip,
+      Keyword.put(Application.get_env(:jack, :rip, []), :staging_root, root)
+    )
+
+    ApplicationEnv.put(
+      :jack,
+      :rip_disc_validator,
+      Jack.TestSupport.RipDiscValidator
+    )
+
+    ApplicationEnv.put(
+      :jack,
+      :ripper_process_runner,
+      Jack.Ripper.ProcessRunnerMock
+    )
+
+    ApplicationEnv.put(
+      :jack,
+      :ripper_command_runner,
+      Jack.Ripper.CommandRunnerMock
+    )
 
     on_exit(fn -> File.rm_rf(root) end)
     {:ok, root: root}
@@ -30,7 +50,17 @@ defmodule Jack.Ripper.RipWorkerTest do
     disc = selected_disc()
 
     expect(Jack.Ripper.ProcessRunnerMock, :stream, fn on_port_open, args ->
-      assert ["-r", "--messages=-stdout", "--progress=-stdout", "--noscan", "mkv", "disc:4", "0", output_directory] = args
+      assert [
+               "-r",
+               "--messages=-stdout",
+               "--progress=-stdout",
+               "--noscan",
+               "mkv",
+               "disc:4",
+               "0",
+               output_directory
+             ] = args
+
       on_port_open.(self())
       File.write!(Path.join(output_directory, "Example.mkv"), "not an empty file")
       [{:line, "PRGV:65536,65536,65536"}, {:exit, 0}]
@@ -54,8 +84,49 @@ defmodule Jack.Ripper.RipWorkerTest do
     assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
   end
 
+  test "snoozes a missing-disc check for five minutes" do
+    ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
+
+    expect(Jack.Ripper.ProcessRunnerMock, :stream, fn on_port_open, args ->
+      assert ["-r", "--messages=-stdout", "--progress=-stdout", "info", "disc:4"] == args
+      on_port_open.(self())
+      [{:line, "DRV:4,1,999,12,\"Example Drive\",\"Example Disc\",\"/dev/sr4\""}, {:exit, 0}]
+    end)
+
+    scope = user_scope_fixture()
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 300} = RipWorker.perform(job)
+
+    assert %{
+             status: :waiting_for_disc,
+             current_task: "Waiting for expected disc: no disc detected"
+           } =
+             Media.get_rip!(scope, rip.id)
+  end
+
+  test "fails when MakeMKV disc validation exits unsuccessfully" do
+    ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
+
+    expect(Jack.Ripper.ProcessRunnerMock, :stream, fn _on_port_open, _args ->
+      [{:exit, 127}]
+    end)
+
+    scope = user_scope_fixture()
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert :ok = RipWorker.perform(job)
+
+    assert %{
+             status: :failed,
+             error_message: "MakeMKV disc validation exited with status 127"
+           } = Media.get_rip!(scope, rip.id)
+  end
+
   defp isolate_master_status(_context) do
-    Jack.TestSupport.MasterStatus.setup_isolated_master_status()
+    MasterStatus.setup_isolated_master_status()
   end
 
   defp selected_disc do

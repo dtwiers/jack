@@ -26,14 +26,14 @@ defmodule Jack.Media.Ripping do
     end)
   end
 
-  def begin_waiting_for_disc(rip_id, now \\ DateTime.utc_now(:second)) do
+  def begin_waiting_for_disc(rip_id, reason \\ :disc_missing, now \\ DateTime.utc_now(:second)) do
     transition(rip_id, fn rip ->
       if rip.status in [:validating_disc, :retrying] do
         {:ok,
          %{
            status: :waiting_for_disc,
            waiting_for_disc_since: rip.waiting_for_disc_since || now,
-           current_task: "Waiting for expected disc"
+           current_task: waiting_task(reason)
          }}
       else
         {:error, :not_eligible}
@@ -44,40 +44,7 @@ defmodule Jack.Media.Ripping do
   def begin_attempt(rip_id, output_directory, now \\ DateTime.utc_now(:second)) do
     transaction(rip_id, fn rip ->
       if rip.status in [:pending, :validating_disc, :retrying] do
-        attempt_number = calculate_next_attempt_number(rip.id)
-
-        Multi.new()
-        |> Multi.insert(
-          :attempt,
-          RipAttempt.creation_changeset(%RipAttempt{}, %{
-            rip_id: rip.id,
-            attempt_number: attempt_number,
-            cycle_number: rip.cycle_number,
-            status: :preparing,
-            output_directory: output_directory
-          })
-        )
-        |> Multi.update(
-          :rip,
-          Rip.lifecycle_changeset(rip, %{
-            status: :ripping,
-            current_attempt: attempt_number,
-            current_progress_percent: nil,
-            overall_progress_percent: nil,
-            current_task: nil,
-            overall_task: nil,
-            last_progress_at: nil,
-            waiting_for_disc_since: nil,
-            error_message: nil,
-            started_at: rip.started_at || now,
-            finished_at: nil
-          })
-        )
-        |> Repo.transaction()
-        |> case do
-          {:ok, %{attempt: attempt, rip: updated_rip}} -> {:ok, attempt, updated_rip}
-          {:error, _operation, reason, _changes} -> {:error, reason}
-        end
+        create_attempt_and_start_rip(rip, output_directory, now)
       else
         {:error, :not_eligible}
       end
@@ -119,7 +86,8 @@ defmodule Jack.Media.Ripping do
         end)
 
       within_interval? =
-        rip.last_progress_at && DateTime.diff(now, rip.last_progress_at, :second) < @progress_interval_seconds
+        rip.last_progress_at &&
+          DateTime.diff(now, rip.last_progress_at, :second) < @progress_interval_seconds
 
       attrs =
         cond do
@@ -211,7 +179,9 @@ defmodule Jack.Media.Ripping do
 
   def defer_validation(rip_id) do
     transition(rip_id, fn rip ->
-      if rip.status == :validating_disc, do: {:ok, %{status: :pending}}, else: {:error, :not_eligible}
+      if rip.status == :validating_disc,
+        do: {:ok, %{status: :pending}},
+        else: {:error, :not_eligible}
     end)
   end
 
@@ -226,7 +196,9 @@ defmodule Jack.Media.Ripping do
   end
 
   def cancellation_requested?(rip_id) do
-    Repo.exists?(from(rip in Rip, where: rip.id == ^rip_id and rip.status in [:cancelling, :cancelled]))
+    Repo.exists?(
+      from(rip in Rip, where: rip.id == ^rip_id and rip.status in [:cancelling, :cancelled])
+    )
   end
 
   def requeue_after_recovery(rip_id) do
@@ -270,20 +242,11 @@ defmodule Jack.Media.Ripping do
   defp update_attempt(rip_id, attempt_id, attrs) do
     transaction(rip_id, fn rip ->
       case Repo.get_by(RipAttempt, id: attempt_id, rip_id: rip.id) do
-        nil -> {:error, :attempt_not_found}
-        attempt ->
-          attrs =
-            if is_nil(Map.get(attrs, :runtime_seconds)) and attempt.started_at &&
-                 Map.get(attrs, :finished_at) do
-              Map.put(
-                attrs,
-                :runtime_seconds,
-                runtime_seconds(attempt.started_at, Map.fetch!(attrs, :finished_at))
-              )
-            else
-              attrs
-            end
+        nil ->
+          {:error, :attempt_not_found}
 
+        attempt ->
+          attrs = add_runtime_seconds(attempt, attrs)
           Repo.update(RipAttempt.completion_changeset(attempt, attrs))
       end
     end)
@@ -304,24 +267,80 @@ defmodule Jack.Media.Ripping do
 
   defp transaction(rip_id, fun) do
     Repo.transaction(fn ->
-      rip =
-        Rip
-        |> where([rip], rip.id == ^rip_id)
-        |> lock("FOR UPDATE")
-        |> Repo.one()
-
-      case rip do
-        nil -> Repo.rollback(:not_found)
-        rip ->
-          case fun.(rip) do
-            {:ok, attempt, %Rip{} = updated_rip} -> %{attempt: attempt, rip: updated_rip}
-            {:ok, %Rip{} = updated_rip} -> %{rip: updated_rip}
-            {:ok, value} -> %{rip: rip, result: value}
-            {:error, reason} -> Repo.rollback(reason)
-          end
-      end
+      rip_id
+      |> locked_rip()
+      |> transaction_result(fun)
     end)
   end
+
+  defp create_attempt_and_start_rip(rip, output_directory, now) do
+    attempt_number = calculate_next_attempt_number(rip.id)
+
+    Multi.new()
+    |> Multi.insert(
+      :attempt,
+      RipAttempt.creation_changeset(%RipAttempt{}, %{
+        rip_id: rip.id,
+        attempt_number: attempt_number,
+        cycle_number: rip.cycle_number,
+        status: :preparing,
+        output_directory: output_directory
+      })
+    )
+    |> Multi.update(
+      :rip,
+      Rip.lifecycle_changeset(rip, %{
+        status: :ripping,
+        current_attempt: attempt_number,
+        current_progress_percent: nil,
+        overall_progress_percent: nil,
+        current_task: nil,
+        overall_task: nil,
+        last_progress_at: nil,
+        waiting_for_disc_since: nil,
+        error_message: nil,
+        started_at: rip.started_at || now,
+        finished_at: nil
+      })
+    )
+    |> Repo.transaction()
+    |> attempt_creation_result()
+  end
+
+  defp attempt_creation_result({:ok, %{attempt: attempt, rip: updated_rip}}),
+    do: {:ok, attempt, updated_rip}
+
+  defp attempt_creation_result({:error, _operation, reason, _changes}), do: {:error, reason}
+
+  defp add_runtime_seconds(attempt, attrs) do
+    finished_at = Map.get(attrs, :finished_at)
+
+    if (is_nil(Map.get(attrs, :runtime_seconds)) and attempt.started_at) && finished_at do
+      Map.put(attrs, :runtime_seconds, runtime_seconds(attempt.started_at, finished_at))
+    else
+      attrs
+    end
+  end
+
+  defp locked_rip(rip_id) do
+    Rip
+    |> where([rip], rip.id == ^rip_id)
+    |> lock("FOR UPDATE")
+    |> Repo.one()
+  end
+
+  defp transaction_result(nil, _fun), do: Repo.rollback(:not_found)
+
+  defp transaction_result(rip, fun), do: normalize_transaction_result(fun.(rip), rip)
+
+  defp normalize_transaction_result({:ok, attempt, %Rip{} = updated_rip}, _rip),
+    do: %{attempt: attempt, rip: updated_rip}
+
+  defp normalize_transaction_result({:ok, %Rip{} = updated_rip}, _rip), do: %{rip: updated_rip}
+
+  defp normalize_transaction_result({:ok, value}, rip), do: %{rip: rip, result: value}
+
+  defp normalize_transaction_result({:error, reason}, _rip), do: Repo.rollback(reason)
 
   defp broadcast_result({:ok, %{rip: %Rip{} = rip} = values}) do
     Media.broadcast_rip({:updated, rip})
@@ -364,6 +383,12 @@ defmodule Jack.Media.Ripping do
     |> Repo.one()
   end
 
+  defp waiting_task(:disc_missing), do: "Waiting for expected disc: no disc detected"
+  defp waiting_task(:disc_mismatch), do: "Waiting for expected disc: different disc detected"
+  defp waiting_task(_reason), do: "Waiting for expected disc"
+
   defp runtime_seconds(nil, _finished_at), do: nil
-  defp runtime_seconds(started_at, finished_at), do: max(DateTime.diff(finished_at, started_at, :second), 0)
+
+  defp runtime_seconds(started_at, finished_at),
+    do: max(DateTime.diff(finished_at, started_at, :second), 0)
 end

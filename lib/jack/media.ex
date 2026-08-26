@@ -6,8 +6,8 @@ defmodule Jack.Media do
   import Ecto.Query, warn: false
   alias Jack.Repo
 
-  alias Jack.Accounts.Scope
   alias Ecto.Multi
+  alias Jack.Accounts.Scope
   alias Jack.Media.{Rip, RipFingerprint, Ripping}
   alias Jack.Ripper.RipWorker
   alias Jack.Ripper.Staging
@@ -45,6 +45,16 @@ defmodule Jack.Media do
     Rip
     |> order_by([rip], desc: rip.inserted_at, desc: rip.id)
     |> Repo.all()
+  end
+
+  @doc """
+  Gets a single rip or returns `nil` when it does not exist.
+  """
+  def get_rip(%Scope{user: %{id: _id}}, id) do
+    case Ecto.Type.cast(:id, id) do
+      {:ok, id} -> Repo.get(Rip, id)
+      :error -> nil
+    end
   end
 
   @doc """
@@ -111,7 +121,6 @@ defmodule Jack.Media do
 
   """
   def lock_rip_identity(%Scope{user: %{id: _id}}, %Rip{} = rip, attrs) do
-
     identity_attrs = %{
       identity_source: attrs.source,
       identity_source_id: attrs.source_id,
@@ -331,5 +340,4 @@ defmodule Jack.Media do
 
     :ok
   end
-
 end

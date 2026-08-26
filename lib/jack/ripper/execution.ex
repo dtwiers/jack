@@ -5,17 +5,26 @@ defmodule Jack.Ripper.Execution do
 
   alias Jack.MasterStatus
   alias Jack.Media.{Rip, RipInspector, Ripping}
-  alias Jack.Ripper.{DiscValidator, Operation, Parser, ProcessRunner, State, Staging}
+  alias Jack.Ripper.{DiscValidator, Operation, Parser, ProcessRunner, Staging, State}
 
   @rip_prelude ~w(-r --messages=-stdout --progress=-stdout --noscan)
 
   def perform(job) do
-    with {:ok, %Rip{} = rip} <- Ripping.claim(rip_id(job), job.id) do
-      execute(rip, job)
-    else
-      {:error, :not_eligible} -> :ok
-      {:error, :not_found} -> :ok
-      {:error, reason} -> {:error, reason}
+    case Ripping.claim(rip_id(job), job.id) do
+      {:ok, %Rip{} = rip} ->
+        execute(rip, job)
+
+      {:error, :not_eligible} ->
+        :ok
+
+      {:error, :not_found} ->
+        :ok
+
+      {:error, reason} ->
+        {:error, reason}
+
+      other ->
+        raise WithClauseError, term: other
     end
   end
 
@@ -38,21 +47,25 @@ defmodule Jack.Ripper.Execution do
 
   defp validate_then_rip(rip, operation_id) do
     case DiscValidator.validate(rip.drive_index, rip.disc_fingerprint) do
-      :ok -> run_attempt(rip, operation_id)
-      {:error, :disc_missing} -> wait_for_disc(rip)
-      {:error, :disc_mismatch} -> wait_for_disc(rip)
-      {:error, reason} -> fail_without_retry(rip, reason)
+      :ok ->
+        run_attempt(rip, operation_id)
+
+      {:error, reason} when reason in [:disc_missing, :disc_mismatch] ->
+        wait_for_disc(rip, reason)
+
+      {:error, reason} ->
+        fail_without_retry(rip, reason)
     end
   end
 
-  defp wait_for_disc(rip) do
-    {:ok, waiting_rip} = Ripping.begin_waiting_for_disc(rip.id)
+  defp wait_for_disc(rip, reason) do
+    {:ok, waiting_rip} = Ripping.begin_waiting_for_disc(rip.id, reason)
 
     if waiting_expired?(waiting_rip) do
       {:ok, _failed} = Ripping.fail(rip.id, "Expected disc was unavailable for 24 hours")
       :ok
     else
-      {:snooze, rip_config(:disc_recheck_seconds, :timer.minutes(5))}
+      {:snooze, div(rip_config(:disc_recheck_ms, :timer.minutes(5)), 1000)}
     end
   end
 
@@ -92,10 +105,11 @@ defmodule Jack.Ripper.Execution do
                 throw({:attempt_not_started, reason})
             end
           end,
-          @rip_prelude ++ ["mkv", "disc:#{rip.drive_index}", "#{rip.title_index}", output_directory]
+          @rip_prelude ++
+            ["mkv", "disc:#{rip.drive_index}", "#{rip.title_index}", output_directory]
         )
         |> Enum.reduce(%{exit_code: nil, timed_out?: false}, fn record, result ->
-          process_record(rip, record)
+          process_record(rip, operation_id, record)
 
           case record do
             {:exit, code} -> %{result | exit_code: code}
@@ -147,13 +161,20 @@ defmodule Jack.Ripper.Execution do
     retry_or_fail(rip, attempt, :unexpected_runner_termination, nil)
   end
 
-  defp process_record(rip, record) do
+  defp process_record(rip, operation_id, record) do
     Logger.debug("MakeMKV rip #{rip.id}: #{inspect(record)}")
 
     case Parser.parse_line(record) do
-      nil -> :ok
+      nil ->
+        :ok
+
       message ->
-        MasterStatus.ripper_log_message(message, drive_index: rip.drive_index, operation: :rip)
+        MasterStatus.ripper_log_message(message,
+          drive_index: rip.drive_index,
+          operation: :rip,
+          operation_id: operation_id
+        )
+
         persist_progress(rip.id, rip.drive_index)
     end
   end
@@ -166,8 +187,10 @@ defmodule Jack.Ripper.Execution do
       end
 
     Ripping.record_progress(rip_id, %{
-      current_progress_percent: percentage(Map.get(progress, :current_progress), Map.get(progress, :max)),
-      overall_progress_percent: percentage(Map.get(progress, :total_progress), Map.get(progress, :max)),
+      current_progress_percent:
+        percentage(Map.get(progress, :current_progress), Map.get(progress, :max)),
+      overall_progress_percent:
+        percentage(Map.get(progress, :total_progress), Map.get(progress, :max)),
       current_task: Map.get(progress, :current_task),
       overall_task: Map.get(progress, :overall_task)
     })
@@ -200,7 +223,7 @@ defmodule Jack.Ripper.Execution do
 
     if retry_available?(rip, attempt) do
       {:ok, _rip} = Ripping.retry_automatically(rip.id, error)
-      {:snooze, rip_config(:automatic_retry_seconds, :timer.seconds(30))}
+      {:snooze, div(rip_config(:automatic_retry_ms, :timer.seconds(30)), 1000)}
     else
       {:ok, _rip} = Ripping.fail(rip.id, error)
       :ok
@@ -213,16 +236,17 @@ defmodule Jack.Ripper.Execution do
   end
 
   defp retry_available?(rip, attempt) do
-    attempt.cycle_number == rip.cycle_number and Ripping.attempts_in_cycle(rip.id, rip.cycle_number) < 2
+    attempt.cycle_number == rip.cycle_number and
+      Ripping.attempts_in_cycle(rip.id, rip.cycle_number) < 2
   end
 
   defp waiting_expired?(rip) do
     DateTime.diff(DateTime.utc_now(:second), rip.waiting_for_disc_since, :second) >=
-      rip_config(:waiting_expiry_seconds, :timer.hours(24))
+      div(rip_config(:waiting_expiry_ms, :timer.hours(24)), 1000)
   end
 
   defp percentage(value, max) when is_number(value) and is_number(max) and max > 0 do
-    value / max * 100 |> round() |> min(100) |> max(0)
+    (value / max * 100) |> round() |> min(100) |> max(0)
   end
 
   defp percentage(_value, _max), do: nil
@@ -233,6 +257,11 @@ defmodule Jack.Ripper.Execution do
 
   defp concise_error(:launch_failed), do: "MakeMKV could not start"
   defp concise_error(:timeout), do: "MakeMKV timed out"
+
+  defp concise_error({:validation_failed, exit_code}),
+    do: "MakeMKV disc validation exited with status #{exit_code}"
+
+  defp concise_error(:validation_incomplete), do: "MakeMKV disc validation did not complete"
   defp concise_error({:exit, code}), do: "MakeMKV exited with status #{code}"
   defp concise_error(:file_not_found), do: "No MKV output was produced"
   defp concise_error(:ffprobe_incomplete_metadata), do: "ffprobe could not inspect the output"

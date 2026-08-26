@@ -2,7 +2,15 @@ defmodule Jack.Media.RipAttempt do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @statuses [:preparing, :ripping, :validating_output, :completed, :failed, :cancelled, :interrupted]
+  @statuses [
+    :preparing,
+    :ripping,
+    :validating_output,
+    :completed,
+    :failed,
+    :cancelled,
+    :interrupted
+  ]
   @validation_results [:pending, :valid, :missing, :empty, :multiple, :unprobeable]
 
   schema "rip_attempts" do

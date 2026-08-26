@@ -27,7 +27,8 @@ defmodule Jack.Media.RipFingerprint do
     }
   end
 
-  def fingerprint(disc_snapshot, title_snapshot) when is_map(disc_snapshot) and is_map(title_snapshot) do
+  def fingerprint(disc_snapshot, title_snapshot)
+      when is_map(disc_snapshot) and is_map(title_snapshot) do
     canonical = [
       @version,
       Map.get(disc_snapshot, "type"),
