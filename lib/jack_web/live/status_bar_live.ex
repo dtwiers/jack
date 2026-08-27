@@ -467,8 +467,10 @@ defmodule JackWeb.StatusBarLive do
   defp rip_badge_text(:cancelling), do: "Cancelling"
   defp rip_badge_text(_), do: "Idle"
 
-  def format_pct_display(value) when is_float(value) do
-    :erlang.float_to_binary(value, [{:decimals, 0}])
+  def format_pct_display(value) when is_number(value) do
+    value
+    |> round()
+    |> Integer.to_string()
   end
 
   def format_pct_display(_), do: ""

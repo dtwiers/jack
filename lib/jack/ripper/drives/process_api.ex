@@ -5,6 +5,7 @@ defmodule Jack.Ripper.ProcessAPI do
           {:line, String.t()}
           | {:exit, non_neg_integer()}
           | {:timeout_exceeded, non_neg_integer()}
+          | {:cancelled, term()}
 
   @callback stream(args :: [String.t()]) :: Enumerable.t(streaming_result())
 

@@ -114,11 +114,13 @@ defmodule JackWeb.DiscDetailLive do
         </div>
         <div class="cta-container flex flex-row justify-end gap-2">
           <.button
+            id={"rip-title-#{idx}"}
             variant={:default}
             color={:primary}
             icon_right="hero-chevron-right"
             phx-click="create_rip_job"
             phx-value-title-index={idx}
+            phx-disable-with="Queueing..."
           >
             Rip
           </.button>

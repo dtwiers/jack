@@ -47,9 +47,15 @@ defmodule Jack.Ripper.Coordinator do
 
             complete_operation(kind, operation_id)
             :ok
+          rescue
+            error ->
+              report_runner_failure(operation_id, error)
           catch
             :exit, reason ->
               report_launch_failure(operation_id, reason)
+
+            kind, reason ->
+              report_runner_failure(operation_id, {kind, reason})
           after
             MasterStatus.release_optical_lock(operation_id)
           end
@@ -87,6 +93,12 @@ defmodule Jack.Ripper.Coordinator do
     Logger.error("Could not start makemkvcon: #{inspect(reason)}")
     MasterStatus.fail_ripper_operation(operation_id, reason)
     {:error, {:launch_failed, reason}}
+  end
+
+  defp report_runner_failure(operation_id, reason) do
+    Logger.error("Ripper operation failed unexpectedly: #{inspect(reason)}")
+    MasterStatus.fail_ripper_operation(operation_id, reason)
+    {:error, {:runner_failed, reason}}
   end
 
   defp operation(kind, drive_index, operation_id, port \\ nil) do

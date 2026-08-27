@@ -5,7 +5,10 @@ defmodule JackWeb.RipDetailLiveTest do
   import Phoenix.LiveViewTest
 
   alias Jack.Media
+  alias Jack.Media.Rip
   alias Jack.Media.Ripping
+  alias Jack.Ripper.Staging
+  alias Jack.TestSupport.ApplicationEnv
 
   setup :register_and_log_in_user
 
@@ -50,6 +53,42 @@ defmodule JackWeb.RipDetailLiveTest do
     |> render_click()
 
     assert Media.get_rip!(scope, rip.id).status == :pending
+  end
+
+  test "offers a manual start action for pending Rips", %{conn: conn, scope: scope} do
+    rip = rip_fixture(scope)
+    {:ok, view, _html} = live(conn, ~p"/rips/#{rip.id}")
+
+    assert has_element?(view, "#rip-detail-start")
+
+    view
+    |> element("#rip-detail-start")
+    |> render_click()
+
+    started = Media.get_rip!(scope, rip.id)
+    assert started.status == :pending
+    assert is_integer(started.active_job_id)
+  end
+
+  test "offers a copyable external stream link for playable rips", %{conn: conn, scope: scope} do
+    root = Path.join(System.tmp_dir!(), "rip_detail_stream_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(root)
+    ApplicationEnv.put(:jack, :rip, staging_root: root)
+    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(root) end)
+
+    rip = rip_fixture(scope, %{status: :completed})
+    assert {:ok, output_dir} = Staging.prepare_attempt(rip.id, 1)
+    file_path = Path.join(output_dir, "movie.mkv")
+    File.write!(file_path, "output")
+
+    {:ok, _rip} =
+      Jack.Repo.update(
+        Rip.lifecycle_changeset(rip, %{file_path: file_path, output_path: output_dir})
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/rips/#{rip.id}")
+
+    assert has_element?(view, "#copy-stream-link")
   end
 
   test "requires confirmation before creating a rerip", %{conn: conn, scope: scope} do

@@ -49,6 +49,7 @@ defmodule Jack.Media.Rip do
     field :waiting_for_disc_since, :utc_datetime
     field :cycle_number, :integer, default: 1
     field :active_job_id, :integer
+    field :skip_disc_validation, :boolean, default: false
     belongs_to :created_by_user, Jack.Accounts.User
     has_many :attempts, Jack.Media.RipAttempt
 
@@ -68,6 +69,7 @@ defmodule Jack.Media.Rip do
       :status,
       :drive_index,
       :title_index,
+      :skip_disc_validation,
       :disc_fingerprint,
       :disc_snapshot,
       :title_snapshot,
@@ -94,6 +96,7 @@ defmodule Jack.Media.Rip do
     |> cast(attrs, [
       :status,
       :error_message,
+      :output_path,
       :started_at,
       :finished_at,
       :runtime_seconds,
@@ -106,6 +109,7 @@ defmodule Jack.Media.Rip do
       :waiting_for_disc_since,
       :cycle_number,
       :active_job_id,
+      :skip_disc_validation,
       :encoding,
       :bit_depth,
       :hdr,

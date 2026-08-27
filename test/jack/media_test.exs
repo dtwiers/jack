@@ -3,6 +3,7 @@ defmodule Jack.MediaTest do
 
   alias Jack.Media
   alias Jack.Media.Rip
+  alias Jack.Ripper.RipWorker
 
   import Jack.AccountsFixtures, only: [user_scope_fixture: 0]
   import Jack.MediaFixtures
@@ -77,6 +78,69 @@ defmodule Jack.MediaTest do
 
       assert {:error, :active_rip} = Media.delete_rip(scope, rip)
       assert Media.get_rip!(scope, rip.id).id == rip.id
+    end
+
+    test "check again recreates a missing waiting job" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope, %{status: :waiting_for_disc})
+
+      assert {:ok, updated} = Media.check_rip_again(scope, rip)
+      assert updated.status == :pending
+      assert is_integer(updated.active_job_id)
+      assert Repo.get!(Oban.Job, updated.active_job_id).state == "available"
+    end
+
+    test "rerip requires disc validation on the replacement Rip" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope, %{status: :completed})
+
+      assert {:ok, rerip} = Media.rerip(scope, rip)
+      assert rerip.skip_disc_validation == false
+    end
+
+    test "cancelling a queued Rip cancels its Oban job" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+      {:ok, job} = Oban.insert(RipWorker.new(%{rip_id: rip.id}))
+
+      {:ok, rip} =
+        rip
+        |> Rip.lifecycle_changeset(%{active_job_id: job.id})
+        |> Repo.update()
+
+      assert {:ok, cancelled} = Media.cancel_rip(scope, rip)
+      assert cancelled.status == :cancelled
+      assert Repo.get!(Oban.Job, job.id).state == "cancelled"
+    end
+
+    test "does not delete a Rip using a stale terminal struct" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope, %{status: :completed})
+
+      {:ok, _active} =
+        rip
+        |> Rip.lifecycle_changeset(%{status: :pending})
+        |> Repo.update()
+
+      assert {:error, :active_rip} = Media.delete_rip(scope, rip)
+      assert Media.get_rip!(scope, rip.id).status == :pending
+    end
+
+    test "finishes cancellation immediately when no hardware operation remains" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope, %{status: :ripping})
+
+      assert {:ok, cancelled} = Media.cancel_rip(scope, rip)
+      assert cancelled.status == :cancelled
+    end
+
+    test "account deletion preserves shared Rip history and clears attribution" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+      user = Repo.get!(Jack.Accounts.User, scope.user.id)
+
+      assert {:ok, _deleted_user} = Repo.delete(user)
+      assert Media.get_rip!(scope, rip.id).created_by_user_id == nil
     end
   end
 

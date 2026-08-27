@@ -16,6 +16,24 @@ defmodule Jack.Ripper.MakeMKVDiscValidatorTest do
     assert :ok = MakeMKVDiscValidator.validate(4, expected_fingerprint())
   end
 
+  test "keeps validation progress attached after a drive record" do
+    expect_validation_scan([
+      {:line, drive_record()},
+      {:line, "PRGT:5018,0,\"Reading disc\""},
+      {:line, "PRGC:5018,0,\"Reading title\""},
+      {:line, "PRGV:10,20,100"},
+      {:line, "CINFO:32,0,\"EXAMPLE\""},
+      {:line, "TINFO:0,2,0,\"Main Feature\""},
+      {:line, "TINFO:0,9,0,\"00:01:00\""},
+      {:line, "TINFO:0,11,0,\"100\""},
+      {:line, "TINFO:0,16,0,\"00000.m2ts\""},
+      {:line, "TINFO:0,26,0,\"00000.m2ts\""},
+      {:exit, 0}
+    ])
+
+    assert :ok = MakeMKVDiscValidator.validate(4, expected_fingerprint())
+  end
+
   test "rejects a populated disc with a different fingerprint" do
     expect_validation_scan()
 

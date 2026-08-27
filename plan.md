@@ -74,6 +74,33 @@ execution state. Curation status is derived from PostgreSQL and filesystem inspe
 than stored in MasterStatus. New GenServers or Agents may manage self-contained lifecycle
 concerns, but must not overlap MasterStatus hardware state.
 
+### Rip Execution Boundary
+
+RIP-001 establishes the durable execution boundary for all later ripping work.
+One selected title creates one shared Rip record and one Oban `:rip` job. The
+worker owns execution independently of the originating LiveView, while
+PostgreSQL owns lifecycle, attempt, progress, output, and history state.
+
+`Jack.MasterStatus` owns only ephemeral system-wide optical hardware state:
+active operation identity, process/port identity, drive state, live progress,
+and the global optical-operation lock. It must not become a second job store.
+The lock serializes scan, info, validation, rip, and future eject operations;
+it does not prevent future encoder work from overlapping.
+
+Rip records are authenticated-household-global. `current_scope` remains
+required for authorization, but `created_by_user_id` is attribution only and
+is nilified when the account is deleted. Committed durable Rip changes are
+published on the global `"rips"` PubSub topic so every authenticated household
+session can observe the same history and controls.
+
+### Delivery Sequence
+
+`CORE-001` is the completed baseline. `RIP-001` is the prerequisite for
+`RIP-002` multi-title queueing and `MED-001` identity review. `RIP-003` depends
+on `RIP-002` because its automatic-ejection eligibility depends on submission
+correlation and same-disc queue state. Encoding and curation remain future
+areas whose durable state must follow the same PostgreSQL/Oban boundary.
+
 ### Coverage Ratchet
 
 CORE-001 measured 58.05% total coverage after removing stale and
@@ -183,7 +210,7 @@ Plan-first entries use this format until the specification exists:
 
 ### RIP
 
-- [ ] [RIP-001: Reliable rip execution](tickets/RIP-001-reliable-rip-execution.md) (todo, critical)
+- [ ] [RIP-001: Reliable rip execution](tickets/RIP-001-reliable-rip-execution.md) (in_progress, critical)
 - [ ] [RIP-002: Multi-title rip queue](tickets/RIP-002-multi-title-rip-queue.md) (todo, high)
 - [ ] [RIP-003: Automatic disc ejection](tickets/RIP-003-automatic-disc-ejection.md) (todo, medium)
 

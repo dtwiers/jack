@@ -426,6 +426,18 @@ And **never** do this:
 
 **Never create new GenServers or Agent processes** for state that should live in MasterStatus. Separate processes are allowed for self-contained lifecycle concerns, such as individual ripper port processes, but must not duplicate the hardware projection.
 
+### Rip Resource Scope Exception
+
+Rip records are authenticated-household-global resources. Context functions must
+still accept and validate `current_scope`, but Rip queries must not filter by
+`created_by_user_id`. That field is attribution only and uses `on_delete:
+:nilify_all`, so deleting the creating account preserves shared Rip history.
+
+Durable Rip lifecycle, attempt, progress, and history changes belong in the
+Media/Ripping contexts and PostgreSQL. Publish committed changes on the global
+`"rips"` topic; do not keep a second durable Rip store in LiveViews or
+MasterStatus.
+
 ### Don't Duplicate Logic
 
 Before writing any new function or module:

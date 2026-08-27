@@ -22,6 +22,26 @@ import { Socket } from "phoenix";
 import { LiveSocket } from "phoenix_live_view";
 import { hooks as colocatedHooks } from "phoenix-colocated/jack";
 import topbar from "../vendor/topbar";
+
+// Requests a fresh signed stream URL from the LiveView and copies it to the
+// clipboard, so external players (mpv, VLC) can stream without a login.
+const CopyToClipboard = {
+  mounted() {
+    this.el.addEventListener("click", (_event) => {
+      this.pushEvent("copy_stream_link", {}, ({ url }, _ref) => {
+        navigator.clipboard.writeText(url).then(() => this.showCopied());
+      });
+    });
+  },
+  showCopied() {
+    const label = this.el.querySelector("[data-copy-label]");
+    if (!label) return;
+    const original = label.textContent;
+    label.textContent = "Copied!";
+    setTimeout(() => (label.textContent = original), 1500);
+  },
+};
+
 const csrfToken = document
   .querySelector("meta[name='csrf-token']")
   .getAttribute("content");
@@ -32,6 +52,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   },
   hooks: {
     ...colocatedHooks,
+    CopyToClipboard,
   },
 });
 // Show progress bar on live navigation and form submits

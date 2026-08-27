@@ -4,12 +4,14 @@ defmodule Jack.Media.RipInspector do
   """
 
   alias Jack.Ripper.CommandRunner
+  alias Jack.Ripper.Staging
 
   require Logger
 
   @spec inspect_output(String.t()) :: {:ok, map()} | {:error, term()}
   def inspect_output(output_path) when is_binary(output_path) do
-    with {:ok, file_path} <- find_playable_file(output_path),
+    with :ok <- validate_configured_output_directory(output_path),
+         {:ok, file_path} <- find_playable_file(output_path),
          {:ok, metadata} <- inspect_file(file_path) do
       {:ok, Map.put(metadata, :file_path, file_path)}
     end
@@ -17,16 +19,20 @@ defmodule Jack.Media.RipInspector do
 
   @spec file_present?(String.t() | nil) :: boolean()
   def file_present?(output_path) when is_binary(output_path) do
-    match?({:ok, _file_path}, find_playable_file(output_path))
+    match?({:ok, _file_path}, inspect_output_presence(output_path))
   end
 
   def file_present?(_), do: false
 
   @spec file_present?(String.t() | nil, String.t() | nil) :: boolean()
-  def file_present?(file_path, _output_path) when is_binary(file_path),
-    do: File.exists?(file_path)
+  def file_present?(file_path, output_path) when is_binary(file_path) and is_binary(output_path),
+    do: Staging.valid_output_file?(file_path, output_path) == :ok
 
-  def file_present?(_file_path, output_path), do: file_present?(output_path)
+  def file_present?(_file_path, output_path) when is_binary(output_path) do
+    Staging.validate_output_directory(output_path) == :ok and file_present?(output_path)
+  end
+
+  def file_present?(_file_path, _output_path), do: false
 
   if Mix.env() == :test do
     def inspect_file_test(file_path), do: inspect_file(file_path)
@@ -38,45 +44,83 @@ defmodule Jack.Media.RipInspector do
   @spec find_playable_file(String.t()) :: {:ok, String.t()} | {:error, term()}
   def find_playable_file(output_path) when is_binary(output_path) do
     with {:ok, entries} <- File.ls(output_path) do
-      files =
+      mkv_files =
         entries
         |> Enum.filter(&String.ends_with?(&1, ".mkv"))
         |> Enum.map(&Path.join(output_path, &1))
-        |> Enum.filter(&regular_nonempty_file?/1)
 
-      case files do
-        [file_path] -> {:ok, file_path}
+      case mkv_files do
         [] -> {:error, :file_not_found}
+        [file_path] -> single_mkv_file(file_path)
         _ -> {:error, :multiple_mkv_files}
       end
     end
   end
 
-  defp regular_nonempty_file?(path) do
-    match?({:ok, %File.Stat{type: :regular, size: size}} when size > 0, File.lstat(path))
+  defp single_mkv_file(path) do
+    cond do
+      match?({:ok, %File.Stat{type: :regular, size: size}} when size > 0, File.lstat(path)) ->
+        {:ok, path}
+
+      match?({:ok, %File.Stat{type: :regular, size: 0}}, File.lstat(path)) ->
+        {:error, :empty_file}
+
+      true ->
+        {:error, :unprobeable_output}
+    end
+  end
+
+  defp inspect_output_presence(output_path) do
+    case validate_configured_output_directory(output_path) do
+      :ok -> find_playable_file(output_path)
+      error -> error
+    end
+  end
+
+  defp validate_configured_output_directory(output_path) do
+    case Keyword.fetch(Application.get_env(:jack, :rip, []), :staging_root) do
+      {:ok, _root} -> Staging.validate_output_directory(output_path)
+      :error -> :ok
+    end
   end
 
   defp inspect_file(file_path) do
+    case ffprobe_config() do
+      {:ok, executable, timeout} -> run_ffprobe(executable, file_path, timeout)
+      :error -> {:error, :invalid_ffprobe_configuration}
+    end
+  rescue
+    error -> {:error, {:ffprobe_failed, {:runner_exception, Exception.message(error)}}}
+  end
+
+  defp ffprobe_config do
     ffprobe = Application.get_env(:jack, :ffprobe, [])
 
-    case CommandRunner.run(Keyword.fetch!(ffprobe, :executable), ffprobe_args(file_path),
-           timeout: Keyword.fetch!(ffprobe, :timeout)
-         ) do
-      {:ok, output, 0} ->
-        case decode_ffprobe_output(output) do
-          {:ok, %{encoding: encoding, resolution: resolution} = metadata}
-          when is_binary(encoding) and is_binary(resolution) ->
-            {:ok, metadata}
+    case {Keyword.get(ffprobe, :executable), Keyword.get(ffprobe, :timeout)} do
+      {executable, timeout} when is_binary(executable) and is_integer(timeout) and timeout > 0 ->
+        {:ok, executable, timeout}
 
-          {:ok, _metadata} ->
-            {:error, :ffprobe_incomplete_metadata}
-        end
+      _ ->
+        :error
+    end
+  end
 
-      {:ok, output, exit_code} ->
-        {:error, {:ffprobe_failed, exit_code, output}}
+  defp run_ffprobe(executable, file_path, timeout) do
+    case CommandRunner.run(executable, ffprobe_args(file_path), timeout: timeout) do
+      {:ok, output, 0} -> validate_metadata(output)
+      {:ok, output, exit_code} -> {:error, {:ffprobe_failed, exit_code, output}}
+      {:error, reason} -> {:error, {:ffprobe_failed, reason}}
+    end
+  end
 
-      {:error, reason} ->
-        {:error, {:ffprobe_failed, reason}}
+  defp validate_metadata(output) do
+    case decode_ffprobe_output(output) do
+      {:ok, %{encoding: encoding, resolution: resolution} = metadata}
+      when is_binary(encoding) and is_binary(resolution) ->
+        {:ok, metadata}
+
+      {:ok, _metadata} ->
+        {:error, :ffprobe_incomplete_metadata}
     end
   end
 

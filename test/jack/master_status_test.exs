@@ -44,7 +44,7 @@ defmodule Jack.MasterStatusTest do
     fake_port = Port.open({:spawn, "cat"}, [])
 
     on_exit(fn ->
-      if Port.info(fake_port), do: Port.close(fake_port)
+      close_port(fake_port)
     end)
 
     MasterStatus.register_ripper_operation(%Operation{
@@ -82,6 +82,37 @@ defmodule Jack.MasterStatusTest do
     assert_receive %MasterStatus{active_ripper_operations: active_operations}, 1_000
     refute Map.has_key?(active_operations, first_id)
     assert Map.has_key?(active_operations, second_id)
+  end
+
+  defp close_port(port) do
+    if Port.info(port), do: Port.close(port)
+  rescue
+    ArgumentError -> :ok
+  end
+
+  test "stops validation for the Rip that owns the operation" do
+    operation_id = make_ref()
+    fake_port = Port.open({:spawn, "cat"}, [])
+
+    on_exit(fn ->
+      close_port(fake_port)
+    end)
+
+    MasterStatus.register_ripper_operation(%Operation{
+      id: operation_id,
+      kind: :validation,
+      drive_index: 4,
+      port: fake_port,
+      owner_pid: self(),
+      rip_id: 123
+    })
+
+    expect(ProcessMock, :kill, fn ^fake_port -> :ok end)
+    allow(ProcessMock, self(), Jack.MasterStatus)
+
+    assert :ok = MasterStatus.stop_rip(123)
+    assert MasterStatus.get_state().active_ripper_operations[operation_id].status == :cancelled
+    assert_receive {:ripper_cancelled, ^operation_id}
   end
 
   test "ignores stale progress after an operation completes" do

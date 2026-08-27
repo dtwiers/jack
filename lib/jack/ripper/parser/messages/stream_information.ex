@@ -162,13 +162,13 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
         update_stream_attributes(state, drive_index, title_index, stream_index, :bitrate, value)
 
       field when field in [:channel_count, :sample_rate, :bit_depth] ->
-        update_stream_attributes(
+        update_numeric_stream_attribute(
           state,
           drive_index,
           title_index,
           stream_index,
           field,
-          String.to_integer(value)
+          value
         )
 
       field ->
@@ -186,6 +186,23 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.StreamInforma
     update_stream(state, drive_index, title_index, stream_index, fn stream ->
       %{stream | attributes: Map.put(stream.attributes, key, value)}
     end)
+  end
+
+  defp update_numeric_stream_attribute(
+         state,
+         drive_index,
+         title_index,
+         stream_index,
+         field,
+         value
+       ) do
+    case Integer.parse(value) do
+      {number, _} ->
+        update_stream_attributes(state, drive_index, title_index, stream_index, field, number)
+
+      :error ->
+        state
+    end
   end
 
   defp update_stream(state, drive_index, title_index, stream_index, update_fun) do

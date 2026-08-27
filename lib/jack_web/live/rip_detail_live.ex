@@ -88,6 +88,23 @@ defmodule JackWeb.RipDetailLive do
             >
               <source src={~p"/rips/#{@rip.id}/video"} type="video/x-matroska" />
             </video>
+
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+              <.button
+                id="copy-stream-link"
+                type="button"
+                variant={:outline}
+                color={:primary}
+                size={:sm}
+                phx-hook="CopyToClipboard"
+              >
+                <.icon name="hero-clipboard-document" class="size-4" />
+                <span data-copy-label>Copy stream link</span>
+              </.button>
+              <p class="text-xs text-base-content/55">
+                Paste into any player, e.g. <code>mpv &lt;pasted link&gt;</code>
+              </p>
+            </div>
           </div>
         </section>
 
@@ -182,6 +199,14 @@ defmodule JackWeb.RipDetailLive do
       &Media.check_rip_again(socket.assigns.current_scope, &1),
       "Rip check requested"
     )
+  end
+
+  def handle_event("start_rip", _params, socket) do
+    run_action(socket, &Media.start_rip(socket.assigns.current_scope, &1), "Rip started")
+  end
+
+  def handle_event("copy_stream_link", _params, socket) do
+    {:reply, %{url: JackWeb.RipStream.url(socket.assigns.rip.id)}, socket}
   end
 
   def handle_event("cancel_rip", _params, socket) do
@@ -293,6 +318,17 @@ defmodule JackWeb.RipDetailLive do
 
   defp rip_actions(assigns) do
     ~H"""
+    <.button
+      :if={@rip.status == :pending}
+      id="rip-detail-start"
+      variant={:outline}
+      color={:success}
+      size={:sm}
+      phx-click="start_rip"
+      phx-disable-with="Starting..."
+    >
+      <.icon name="hero-play" class="size-4" /> Start rip
+    </.button>
     <.link
       id="rip-detail-identify"
       navigate={~p"/ripper/identify?type=new_rip&id=#{@rip.id}"}

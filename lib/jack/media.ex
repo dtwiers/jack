@@ -76,6 +76,19 @@ defmodule Jack.Media do
   end
 
   @doc """
+  Gets a Rip by id without scope authorization.
+
+  For callers that have already authenticated by another mechanism, such as
+  a signed stream token.
+  """
+  def get_rip_by_id(id) do
+    case Ecto.Type.cast(:id, id) do
+      {:ok, id} -> Repo.get(Rip, id)
+      :error -> nil
+    end
+  end
+
+  @doc """
   Creates a rip.
 
   ## Examples
@@ -151,13 +164,13 @@ defmodule Jack.Media do
 
   """
   def delete_rip(%Scope{user: %{id: _id}}, %Rip{} = rip) do
-    if Rip.terminal?(rip.status) do
-      with {:ok, rip = %Rip{}} <- Repo.delete(rip) do
-        broadcast_rip({:deleted, rip})
-        {:ok, rip}
-      end
-    else
-      {:error, :active_rip}
+    case Repo.transaction(fn -> delete_current_rip(rip.id) end) do
+      {:ok, deleted_rip} ->
+        broadcast_rip({:deleted, deleted_rip})
+        {:ok, deleted_rip}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -177,8 +190,8 @@ defmodule Jack.Media do
   @doc """
   Creates a pending rip from a disc scan title struct.
 
-  Builds attrs from the disc name, drive index, and Ripper `Title` struct,
-  falling back to a timestamp-based path when no `output_filename` is present.
+  Builds durable disc and title snapshots from the scanned Ripper structs and
+  queues one independent Oban job for the selected title.
   """
   def create_rip_from_disc_title(%Scope{} = scope, disc, drive_index, title) do
     create_and_enqueue_rip(scope, disc, drive_index, title)
@@ -194,6 +207,10 @@ defmodule Jack.Media do
       title_index: title.index,
       drive_index: drive_index,
       status: :pending,
+      # The title was just scanned on this disc, so the first physical attempt
+      # can skip re-validating the fingerprint. Any retry, wait, or recovery
+      # clears this flag and validates normally.
+      skip_disc_validation: true,
       disc_fingerprint: fingerprint,
       disc_snapshot: disc_snapshot,
       title_snapshot: title_snapshot
@@ -203,21 +220,84 @@ defmodule Jack.Media do
   end
 
   def check_rip_again(%Scope{user: %{id: _id}}, %Rip{} = rip) do
-    with {:ok, updated_rip} <- Ripping.check_again(rip.id),
-         :ok <- make_job_available(updated_rip.active_job_id) do
-      {:ok, updated_rip}
+    Repo.transaction(fn ->
+      current_rip = lock_rip(rip.id)
+
+      if is_nil(current_rip) or current_rip.status != :waiting_for_disc do
+        Repo.rollback(:not_waiting_for_disc)
+      end
+
+      updated_rip =
+        Repo.update!(
+          Rip.lifecycle_changeset(current_rip, %{
+            status: :pending,
+            current_task: "Checking for expected disc",
+            skip_disc_validation: false
+          })
+        )
+
+      ensure_active_job(updated_rip)
+    end)
+    |> case do
+      {:ok, updated_rip} ->
+        broadcast_rip({:updated, updated_rip})
+        {:ok, updated_rip}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  def start_rip(%Scope{user: %{id: _id}}, %Rip{} = rip) do
+    result =
+      Repo.transaction(fn ->
+        current_rip = lock_rip(rip.id)
+
+        if is_nil(current_rip) or current_rip.status != :pending do
+          Repo.rollback(:not_startable)
+        end
+
+        ensure_active_job(current_rip)
+      end)
+
+    case result do
+      {:ok, started_rip} ->
+        wake_rip_queue()
+        broadcast_rip({:updated, started_rip})
+        {:ok, started_rip}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
   def cancel_rip(%Scope{user: %{id: _id}}, %Rip{} = rip) do
+    active_job_id = rip.active_job_id
+
     with {:ok, updated_rip} <- Ripping.request_cancellation(rip.id) do
       if updated_rip.status == :cancelling do
-        Jack.MasterStatus.stop_rip(updated_rip.id)
+        cancel_running_rip(updated_rip)
       else
-        cancel_job(updated_rip.active_job_id)
+        cancel_job(active_job_id)
+        {:ok, updated_rip}
       end
+    end
+  end
 
-      {:ok, updated_rip}
+  defp cancel_without_active_operation(rip) do
+    case Ripping.cancel(rip.id) do
+      {:ok, cancelled_rip} -> {:ok, cancelled_rip}
+      {:error, _reason} -> {:ok, rip}
+    end
+  end
+
+  defp cancel_running_rip(rip) do
+    Jack.MasterStatus.stop_rip(rip.id)
+
+    if Jack.MasterStatus.rip_operation_active?(rip.id) do
+      {:ok, rip}
+    else
+      cancel_without_active_operation(rip)
     end
   end
 
@@ -242,7 +322,8 @@ defmodule Jack.Media do
             error_message: nil,
             finished_at: nil,
             waiting_for_disc_since: nil,
-            active_job_id: nil
+            active_job_id: nil,
+            skip_disc_validation: false
           })
         )
 
@@ -260,23 +341,37 @@ defmodule Jack.Media do
   end
 
   def rerip(%Scope{user: %{id: user_id}}, %Rip{status: :completed} = rip) do
-    attrs = %{
-      disc_name: rip.disc_name,
-      title_name: rip.title_name,
-      title_index: rip.title_index,
-      drive_index: rip.drive_index,
-      status: :pending,
-      disc_fingerprint: rip.disc_fingerprint,
-      disc_snapshot: rip.disc_snapshot,
-      title_snapshot: rip.title_snapshot,
-      identity_source: rip.identity_source,
-      identity_source_id: rip.identity_source_id,
-      identity_media_kind: rip.identity_media_kind,
-      identity_metadata: rip.identity_metadata,
-      identity_locked_at: if(rip.identity_source, do: DateTime.utc_now(:second))
-    }
+    case Repo.get(Rip, rip.id) do
+      %Rip{status: :completed} = current_rip ->
+        attrs = %{
+          disc_name: current_rip.disc_name,
+          title_name: current_rip.title_name,
+          title_index: current_rip.title_index,
+          drive_index: current_rip.drive_index,
+          status: :pending,
+          disc_fingerprint: current_rip.disc_fingerprint,
+          disc_snapshot: current_rip.disc_snapshot,
+          title_snapshot: current_rip.title_snapshot
+        }
 
-    enqueue_rip(attrs, user_id)
+        attrs =
+          if current_rip.identity_locked_at do
+            Map.merge(attrs, %{
+              identity_source: current_rip.identity_source,
+              identity_source_id: current_rip.identity_source_id,
+              identity_media_kind: current_rip.identity_media_kind,
+              identity_metadata: current_rip.identity_metadata,
+              identity_locked_at: DateTime.utc_now(:second)
+            })
+          else
+            attrs
+          end
+
+        enqueue_rip(attrs, user_id)
+
+      _ ->
+        {:error, :not_completed}
+    end
   end
 
   def rerip(%Scope{user: %{id: _id}}, %Rip{}), do: {:error, :not_completed}
@@ -299,14 +394,14 @@ defmodule Jack.Media do
     end
   end
 
-  def delete_rip_with_files(%Scope{user: %{id: _id}} = scope, %Rip{} = rip) do
-    if Rip.terminal?(rip.status) do
-      case Staging.delete_rip_tree(rip.id) do
-        :ok -> delete_rip(scope, rip)
-        {:error, reason} -> {:error, {:file_delete_failed, reason}}
-      end
-    else
-      {:error, :active_rip}
+  def delete_rip_with_files(%Scope{user: %{id: _id}}, %Rip{} = rip) do
+    case Repo.transaction(fn -> delete_current_rip_with_files(rip.id) end) do
+      {:ok, deleted_rip} ->
+        broadcast_rip({:deleted, deleted_rip})
+        {:ok, deleted_rip}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -320,15 +415,35 @@ defmodule Jack.Media do
 
   def playable_file_path(%Rip{}), do: {:error, :file_not_found}
 
-  defp make_job_available(nil), do: {:error, :job_not_found}
+  defp ensure_active_job(%Rip{} = rip) do
+    case rip.active_job_id && Repo.get(Oban.Job, rip.active_job_id) do
+      %Oban.Job{state: state}
+      when state in ["available", "scheduled", "executing", "retryable"] ->
+        if state in ["scheduled", "retryable"] do
+          make_job_available(rip.active_job_id)
+        end
+
+        rip
+
+      _ ->
+        {:ok, job} = Oban.insert(RipWorker.new(%{rip_id: rip.id}))
+        Repo.update!(Rip.lifecycle_changeset(rip, %{active_job_id: job.id}))
+    end
+  end
 
   defp make_job_available(job_id) do
-    {count, _} =
-      Oban.Job
-      |> where([job], job.id == ^job_id)
-      |> Repo.update_all(set: [state: "available", scheduled_at: DateTime.utc_now(:second)])
+    Oban.Job
+    |> where([job], job.id == ^job_id and job.state in ["available", "scheduled", "retryable"])
+    |> Repo.update_all(set: [state: "available", scheduled_at: DateTime.utc_now(:second)])
 
-    if count == 1, do: :ok, else: {:error, :job_not_found}
+    :ok
+  end
+
+  defp wake_rip_queue do
+    case Oban.Notifier.notify(Oban, :insert, %{queue: "rip"}) do
+      :ok -> :ok
+      {:error, _reason} -> :ok
+    end
   end
 
   defp cancel_job(nil), do: :ok
@@ -339,5 +454,36 @@ defmodule Jack.Media do
     |> Repo.update_all(set: [state: "cancelled", cancelled_at: DateTime.utc_now(:second)])
 
     :ok
+  end
+
+  defp lock_rip(rip_id) do
+    Rip
+    |> where([rip], rip.id == ^rip_id)
+    |> lock("FOR UPDATE")
+    |> Repo.one()
+  end
+
+  defp delete_current_rip(rip_id) do
+    rip = terminal_rip_or_rollback(rip_id)
+    Repo.delete!(rip)
+  end
+
+  defp delete_current_rip_with_files(rip_id) do
+    rip = terminal_rip_or_rollback(rip_id)
+
+    case Staging.delete_rip_tree(rip.id) do
+      :ok -> Repo.delete!(rip)
+      {:error, reason} -> Repo.rollback({:file_delete_failed, reason})
+    end
+  end
+
+  defp terminal_rip_or_rollback(rip_id) do
+    case lock_rip(rip_id) do
+      %Rip{} = rip ->
+        if Rip.terminal?(rip.status), do: rip, else: Repo.rollback(:active_rip)
+
+      nil ->
+        Repo.rollback(:active_rip)
+    end
   end
 end

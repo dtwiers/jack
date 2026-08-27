@@ -68,4 +68,33 @@ defmodule JackWeb.StatusBarLiveTest do
 
     assert Media.get_rip!(scope, rip.id).status == :cancelled
   end
+
+  test "links to the Rip attached to the active hardware operation", %{conn: conn} do
+    %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+    first = rip_fixture(scope, %{disc_name: "Physical Rip"})
+    _queued = rip_fixture(scope, %{disc_name: "Newer Queued Rip"})
+
+    MasterStatus.register_ripper_operation(%Operation{
+      id: make_ref(),
+      kind: :rip,
+      drive_index: 0,
+      owner_pid: self(),
+      rip_id: first.id
+    })
+
+    {:ok, view, _html} =
+      live_isolated(conn, JackWeb.StatusBarLive, session: %{"current_scope" => scope})
+
+    view
+    |> element("button[phx-value-panel='rip']")
+    |> render_click()
+
+    assert has_element?(view, "#status-bar-rip-link[href='/rips/#{first.id}']")
+  end
+
+  test "formats integer and float progress percentages" do
+    assert JackWeb.StatusBarLive.format_pct_display(42) == "42"
+    assert JackWeb.StatusBarLive.format_pct_display(42.4) == "42"
+    assert JackWeb.StatusBarLive.format_pct_display(nil) == ""
+  end
 end

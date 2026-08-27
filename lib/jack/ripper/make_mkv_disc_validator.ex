@@ -10,10 +10,10 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
   @prelude ~w(-r --messages=-stdout --progress=-stdout)
 
   @impl true
-  def validate(drive_index, expected_fingerprint) do
+  def validate(drive_index, expected_fingerprint, opts \\ []) do
     operation_id = make_ref()
 
-    case scan_disc(drive_index, operation_id) do
+    case scan_disc(drive_index, operation_id, opts) do
       0 -> fingerprint_matches?(drive_index, expected_fingerprint)
       {:error, _reason} = error -> error
       exit_code when is_integer(exit_code) -> {:error, {:validation_failed, exit_code}}
@@ -21,9 +21,9 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
     end
   end
 
-  defp scan_disc(drive_index, operation_id) do
+  defp scan_disc(drive_index, operation_id, opts) do
     ProcessRunner.stream(
-      &register_operation(&1, drive_index, operation_id),
+      &register_operation(&1, drive_index, operation_id, opts[:rip_id]),
       @prelude ++ ["info", "disc:#{drive_index}"]
     )
     |> Enum.reduce(nil, &process_record(&1, &2, drive_index, operation_id))
@@ -33,13 +33,14 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
     MasterStatus.complete_ripper_operation(operation_id)
   end
 
-  defp register_operation(port, drive_index, operation_id) do
+  defp register_operation(port, drive_index, operation_id, rip_id) do
     MasterStatus.register_ripper_operation(%Operation{
       id: operation_id,
       kind: :validation,
       drive_index: drive_index,
       port: port,
-      owner_pid: self()
+      owner_pid: self(),
+      rip_id: rip_id
     })
   end
 
@@ -53,7 +54,7 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
       message ->
         MasterStatus.ripper_log_message(message,
           drive_index: drive_index,
-          operation: :info,
+          operation: :validation,
           operation_id: operation_id
         )
     end

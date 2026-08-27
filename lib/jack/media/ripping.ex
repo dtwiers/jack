@@ -18,8 +18,8 @@ defmodule Jack.Media.Ripping do
 
   def claim(rip_id, job_id) do
     transition(rip_id, fn rip ->
-      if rip.active_job_id == job_id and rip.status in [:pending, :retrying] do
-        {:ok, %{status: :validating_disc, error_message: nil}}
+      if rip.active_job_id == job_id and rip.status in [:pending, :retrying, :waiting_for_disc] do
+        {:ok, %{status: :validating_disc, current_task: "Validating expected disc"}}
       else
         {:error, :not_eligible}
       end
@@ -67,34 +67,32 @@ defmodule Jack.Media.Ripping do
       status: status,
       error_message: error_message,
       finished_at: now,
-      runtime_seconds: runtime_seconds(attrs[:started_at], now),
       exit_code: attrs[:exit_code],
       validation_result: attrs[:validation_result]
     })
   end
 
+  def validate_attempt_output(rip_id, attempt_id) do
+    update_attempt(rip_id, attempt_id, %{status: :validating_output})
+  end
+
+  def complete_attempt_and_rip(rip_id, attempt_id, attrs) do
+    now = DateTime.utc_now(:second)
+
+    transaction(rip_id, fn rip ->
+      if rip.status in [:cancelling, :cancelled] do
+        {:error, :cancellation_requested}
+      else
+        complete_attempt_for_rip(rip, attempt_id, attrs, now)
+      end
+    end)
+    |> broadcast_result()
+    |> unwrap_rip()
+  end
+
   def record_progress(rip_id, attrs, now \\ DateTime.utc_now(:second)) do
     transaction(rip_id, fn rip ->
-      numeric_changed? =
-        Enum.any?([:current_progress_percent, :overall_progress_percent], fn field ->
-          Map.has_key?(attrs, field) and Map.get(attrs, field) != Map.get(rip, field)
-        end)
-
-      task_changed? =
-        Enum.any?([:current_task, :overall_task], fn field ->
-          Map.has_key?(attrs, field) and Map.get(attrs, field) != Map.get(rip, field)
-        end)
-
-      within_interval? =
-        rip.last_progress_at &&
-          DateTime.diff(now, rip.last_progress_at, :second) < @progress_interval_seconds
-
-      attrs =
-        cond do
-          task_changed? -> Map.put(attrs, :last_progress_at, now)
-          numeric_changed? and within_interval? != true -> Map.put(attrs, :last_progress_at, now)
-          true -> Map.drop(attrs, [:current_progress_percent, :overall_progress_percent])
-        end
+      attrs = throttled_progress_attrs(rip, attrs, now)
 
       if attrs == %{} do
         {:ok, rip}
@@ -146,7 +144,15 @@ defmodule Jack.Media.Ripping do
     end)
   end
 
-  def cancel(rip_id), do: transition(rip_id, &{:ok, terminal_attrs(&1, :cancelled, nil)})
+  def cancel(rip_id) do
+    transition(rip_id, fn rip ->
+      cond do
+        rip.status == :cancelled -> {:ok, %{}}
+        active_status?(rip.status) -> {:ok, terminal_attrs(rip, :cancelled, nil)}
+        true -> {:error, :not_cancellable}
+      end
+    end)
+  end
 
   def retry(rip_id) do
     transition(rip_id, fn rip ->
@@ -170,7 +176,12 @@ defmodule Jack.Media.Ripping do
   def retry_automatically(rip_id, error_message) do
     transition(rip_id, fn rip ->
       if rip.status == :ripping do
-        {:ok, %{status: :retrying, error_message: error_message}}
+        {:ok,
+         %{
+           status: :retrying,
+           error_message: error_message,
+           skip_disc_validation: false
+         }}
       else
         {:error, :not_retryable}
       end
@@ -204,7 +215,13 @@ defmodule Jack.Media.Ripping do
   def requeue_after_recovery(rip_id) do
     transition(rip_id, fn rip ->
       if rip.status in [:pending, :validating_disc, :ripping, :retrying] do
-        {:ok, %{status: :pending, error_message: nil, active_job_id: nil}}
+        {:ok,
+         %{
+           status: :pending,
+           error_message: nil,
+           active_job_id: nil,
+           skip_disc_validation: false
+         }}
       else
         {:error, :not_recoverable}
       end
@@ -220,6 +237,14 @@ defmodule Jack.Media.Ripping do
     |> where([attempt], attempt.rip_id == ^rip_id)
     |> order_by([attempt], asc: attempt.attempt_number)
     |> Repo.all()
+  end
+
+  def current_attempt(rip_id) do
+    RipAttempt
+    |> where([attempt], attempt.rip_id == ^rip_id)
+    |> order_by([attempt], desc: attempt.attempt_number)
+    |> limit(1)
+    |> Repo.one()
   end
 
   def attempts_in_cycle(rip_id, cycle_number) do
@@ -242,12 +267,8 @@ defmodule Jack.Media.Ripping do
   defp update_attempt(rip_id, attempt_id, attrs) do
     transaction(rip_id, fn rip ->
       case Repo.get_by(RipAttempt, id: attempt_id, rip_id: rip.id) do
-        nil ->
-          {:error, :attempt_not_found}
-
-        attempt ->
-          attrs = add_runtime_seconds(attempt, attrs)
-          Repo.update(RipAttempt.completion_changeset(attempt, attrs))
+        nil -> {:error, :attempt_not_found}
+        attempt -> update_attempt_record(rip, attempt, attrs)
       end
     end)
     |> broadcast_result()
@@ -296,9 +317,11 @@ defmodule Jack.Media.Ripping do
         overall_progress_percent: nil,
         current_task: nil,
         overall_task: nil,
+        output_path: output_directory,
         last_progress_at: nil,
         waiting_for_disc_since: nil,
         error_message: nil,
+        skip_disc_validation: false,
         started_at: rip.started_at || now,
         finished_at: nil
       })
@@ -319,6 +342,105 @@ defmodule Jack.Media.Ripping do
       Map.put(attrs, :runtime_seconds, runtime_seconds(attempt.started_at, finished_at))
     else
       attrs
+    end
+  end
+
+  defp complete_attempt_for_rip(rip, attempt_id, attrs, now) do
+    case Repo.get_by(RipAttempt, id: attempt_id, rip_id: rip.id) do
+      nil -> {:error, :attempt_not_found}
+      attempt -> complete_attempt_record(rip, attempt, attrs, now)
+    end
+  end
+
+  defp complete_attempt_record(rip, attempt, attrs, now) do
+    if attempt.status in [:preparing, :ripping, :validating_output, :failed, :interrupted] do
+      complete_attempt_records(rip, attempt, attrs, now)
+    else
+      {:error, :attempt_terminal}
+    end
+  end
+
+  defp complete_attempt_records(rip, attempt, attrs, now) do
+    with {:ok, completed_attempt} <-
+           Repo.update(
+             RipAttempt.completion_changeset(attempt, %{
+               status: :completed,
+               finished_at: now,
+               runtime_seconds: runtime_seconds(attempt.started_at, now),
+               exit_code: 0,
+               validation_result: :valid,
+               error_message: nil
+             })
+           ),
+         {:ok, completed_rip} <- Repo.update(completed_rip_changeset(rip, attempt, attrs)) do
+      {:ok, completed_attempt, completed_rip}
+    end
+  end
+
+  defp completed_rip_changeset(rip, attempt, attrs) do
+    Rip.lifecycle_changeset(
+      rip,
+      terminal_attrs(rip, :completed, nil)
+      |> Map.merge(Map.take(attrs, [:encoding, :bit_depth, :hdr, :resolution, :file_path]))
+      |> Map.merge(%{
+        output_path: attempt.output_directory,
+        current_progress_percent: nil,
+        overall_progress_percent: nil,
+        current_task: nil,
+        overall_task: nil,
+        last_progress_at: nil,
+        runtime_seconds: total_runtime_seconds(rip.id)
+      })
+    )
+  end
+
+  defp throttled_progress_attrs(rip, attrs, now) do
+    changed_attrs = changed_progress_attrs(rip, attrs)
+    task_changed? = progress_field_changed?(rip, attrs, [:current_task, :overall_task])
+
+    numeric_changed? =
+      progress_field_changed?(rip, attrs, [:current_progress_percent, :overall_progress_percent])
+
+    cond do
+      task_changed? ->
+        Map.put(changed_attrs, :last_progress_at, now)
+
+      numeric_changed? and progress_interval_elapsed?(rip, now) ->
+        Map.put(changed_attrs, :last_progress_at, now)
+
+      true ->
+        Map.drop(changed_attrs, [:current_progress_percent, :overall_progress_percent])
+    end
+  end
+
+  defp changed_progress_attrs(rip, attrs) do
+    Enum.reduce(attrs, %{}, fn {field, value}, changed ->
+      if Map.get(rip, field) != value, do: Map.put(changed, field, value), else: changed
+    end)
+  end
+
+  defp progress_field_changed?(rip, attrs, fields) do
+    Enum.any?(fields, &(Map.has_key?(attrs, &1) and Map.get(rip, &1) != Map.get(attrs, &1)))
+  end
+
+  defp progress_interval_elapsed?(%{last_progress_at: nil}, _now), do: true
+
+  defp progress_interval_elapsed?(%{last_progress_at: last_progress_at}, now) do
+    DateTime.diff(now, last_progress_at, :second) >= @progress_interval_seconds
+  end
+
+  defp update_attempt_record(rip, attempt, attrs) do
+    if attempt.status in [:completed, :failed, :cancelled, :interrupted] and
+         attrs[:status] != attempt.status do
+      {:error, :attempt_terminal}
+    else
+      attrs = add_runtime_seconds(attempt, attrs)
+
+      with {:ok, updated_attempt} <-
+             Repo.update(RipAttempt.completion_changeset(attempt, attrs)),
+           {:ok, updated_rip} <- update_runtime(rip) do
+        {:ok, updated_attempt, updated_rip}
+      end
     end
   end
 
@@ -372,7 +494,8 @@ defmodule Jack.Media.Ripping do
       error_message: error_message,
       finished_at: now,
       runtime_seconds: total_runtime_seconds(rip.id),
-      waiting_for_disc_since: nil
+      waiting_for_disc_since: nil,
+      active_job_id: nil
     }
   end
 
@@ -386,6 +509,10 @@ defmodule Jack.Media.Ripping do
   defp waiting_task(:disc_missing), do: "Waiting for expected disc: no disc detected"
   defp waiting_task(:disc_mismatch), do: "Waiting for expected disc: different disc detected"
   defp waiting_task(_reason), do: "Waiting for expected disc"
+
+  defp update_runtime(rip) do
+    Repo.update(Rip.lifecycle_changeset(rip, %{runtime_seconds: total_runtime_seconds(rip.id)}))
+  end
 
   defp runtime_seconds(nil, _finished_at), do: nil
 

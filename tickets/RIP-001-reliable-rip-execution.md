@@ -2,7 +2,7 @@
 id: RIP-001
 title: Reliable rip execution
 category: RIP
-status: todo
+status: in_progress
 priority: critical
 depends_on: []
 created: 2026-07-28

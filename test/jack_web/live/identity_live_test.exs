@@ -60,8 +60,6 @@ defmodule JackWeb.IdentityLiveTest do
         conn
         |> live(~p"/ripper/identify?type=new_rip&id=#{rip.id}")
 
-      lv |> element("button[phx-click=\"toggle_manual\"]") |> render_click()
-
       lv
       |> element("#identity-manual-form")
       |> render_submit(%{

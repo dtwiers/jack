@@ -16,6 +16,10 @@ if makemkvcon_path = System.get_env("JACK_MAKEMKVCON_PATH") do
   config :jack, :makemkv, executable: makemkvcon_path
 end
 
+if ffprobe_path = System.get_env("JACK_FFPROBE_PATH") do
+  config :jack, :ffprobe, executable: ffprobe_path
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -62,6 +66,7 @@ if config_env() == :prod do
     # ssl: true,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
+    parameters: [timezone: "UTC"],
     # For machines with several cores, consider starting multiple pools of `pool_size`
     # pool_count: 4,
     socket_options: maybe_ipv6

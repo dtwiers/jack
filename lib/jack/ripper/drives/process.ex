@@ -16,8 +16,19 @@ defmodule Jack.Ripper.Process do
     Stream.resource(
       fn ->
         port = open_port(args)
-        on_port_open.(port)
-        {:running, port, "", timeout()}
+
+        try do
+          on_port_open.(port)
+          {:running, port, "", timeout()}
+        rescue
+          error ->
+            kill(port)
+            reraise error, __STACKTRACE__
+        catch
+          kind, reason ->
+            kill(port)
+            :erlang.raise(kind, reason, __STACKTRACE__)
+        end
       end,
       &handle_messages/1,
       &dispose_port/1
@@ -26,7 +37,9 @@ defmodule Jack.Ripper.Process do
 
   @impl true
   def kill(port) do
+    os_pid = os_pid(port)
     if Port.info(port), do: Port.close(port)
+    terminate_os_process(os_pid)
     :ok
   end
 
@@ -43,6 +56,9 @@ defmodule Jack.Ripper.Process do
 
   defp handle_messages({:running, port, buffer, timeout}) do
     receive do
+      {:ripper_cancelled, reason} ->
+        {[{:cancelled, reason}], {:done, port}}
+
       {^port, {:data, {:noeol, data}}} ->
         {[], {:running, port, buffer <> data, timeout}}
 
@@ -71,6 +87,21 @@ defmodule Jack.Ripper.Process do
 
   defp dispose_port({:done, port}) do
     if Port.info(port), do: Port.close(port)
+  end
+
+  defp terminate_os_process(os_pid) when is_integer(os_pid) do
+    System.cmd("kill", ["-TERM", "--", "-#{os_pid}"], stderr_to_stdout: true)
+  rescue
+    _error -> :ok
+  end
+
+  defp terminate_os_process(_os_pid), do: :ok
+
+  defp os_pid(port) do
+    case Port.info(port, :os_pid) do
+      {:os_pid, pid} -> pid
+      _ -> nil
+    end
   end
 
   defp configured_executable do

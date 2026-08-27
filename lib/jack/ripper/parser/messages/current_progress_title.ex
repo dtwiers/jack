@@ -54,7 +54,7 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.CurrentProgre
           &%{&1 | current_task: task_name}
         )
 
-      operation when operation in [:info, :rip] ->
+      operation when operation in [:info, :validation, :rip] ->
         ensure_operation_registered!(state, drive_index, operation)
 
         update_drive_progress(state, drive_index, fn progress ->
@@ -76,7 +76,8 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.CurrentProgre
       is_nil(drive.operation) ->
         raise "#{expected_operation} operation was not registered for drive #{drive_index}"
 
-      expected_operation == :info and not match?(%State.InfoOperation{}, drive.operation) ->
+      expected_operation in [:info, :validation] and
+          not match?(%State.InfoOperation{}, drive.operation) ->
         raise "#{expected_operation} operation expected InfoOperation for drive #{drive_index}"
 
       expected_operation == :rip and not match?(%State.RipOperation{}, drive.operation) ->

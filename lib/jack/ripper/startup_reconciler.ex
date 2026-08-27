@@ -11,11 +11,38 @@ defmodule Jack.Ripper.StartupReconciler do
   @reconciled_statuses @recoverable_statuses ++ [:cancelling]
 
   def reconcile do
+    discard_exhausted_jobs()
+    cancel_terminal_rip_jobs()
+
     Rip
     |> where([rip], rip.status in ^@reconciled_statuses)
     |> select([rip], rip.id)
     |> Repo.all()
     |> Enum.each(&reconcile_rip/1)
+
+    :ok
+  end
+
+  defp discard_exhausted_jobs do
+    Oban.Job
+    |> where([job], job.state in ["available", "scheduled", "retryable", "executing"])
+    |> where([job], job.attempt >= job.max_attempts)
+    |> Repo.update_all(set: [state: "discarded", discarded_at: DateTime.utc_now(:second)])
+
+    :ok
+  end
+
+  defp cancel_terminal_rip_jobs do
+    Oban.Job
+    |> where([job], job.state in ["available", "scheduled", "retryable"])
+    |> where(
+      [job],
+      fragment(
+        "?->>'rip_id' IN (SELECT id::text FROM rips WHERE status IN ('completed', 'failed', 'cancelled'))",
+        job.args
+      )
+    )
+    |> Repo.update_all(set: [state: "cancelled", cancelled_at: DateTime.utc_now(:second)])
 
     :ok
   end
@@ -30,8 +57,15 @@ defmodule Jack.Ripper.StartupReconciler do
       :ripping ->
         reconcile_interrupted_rip(rip)
 
+      :retrying ->
+        reconcile_retrying_rip(rip)
+
       :waiting_for_disc ->
-        ensure_job(rip, schedule_in: div(recheck_ms(), 1000))
+        if waiting_expired?(rip) do
+          {:ok, _rip} = Ripping.fail(rip.id, "Expected disc was unavailable for 24 hours")
+        else
+          ensure_job(rip, schedule_in: div(recheck_ms(), 1000))
+        end
 
       status when status in [:pending, :validating_disc, :retrying] ->
         requeue_or_fail(rip)
@@ -46,17 +80,28 @@ defmodule Jack.Ripper.StartupReconciler do
       attempt ->
         case recover_output(rip, attempt) do
           {:ok, metadata} ->
-            {:ok, _attempt} =
-              Ripping.finish_attempt(rip.id, attempt.id, :completed, nil,
-                validation_result: :valid
-              )
-
-            {:ok, _rip} = Ripping.complete(rip.id, metadata)
+            {:ok, _rip} = Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata)
 
           :error ->
             {:ok, _attempt} = Ripping.finish_attempt(rip.id, attempt.id, :interrupted)
             requeue_or_fail(Repo.get!(Rip, rip.id))
         end
+    end
+  end
+
+  defp reconcile_retrying_rip(rip) do
+    case List.last(Ripping.list_attempts(rip.id)) do
+      %{} = attempt ->
+        case recover_output(rip, attempt) do
+          {:ok, metadata} ->
+            {:ok, _rip} = Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata)
+
+          :error ->
+            requeue_or_fail(rip)
+        end
+
+      nil ->
+        requeue_or_fail(rip)
     end
   end
 
@@ -71,8 +116,12 @@ defmodule Jack.Ripper.StartupReconciler do
 
   defp requeue_or_fail(rip) do
     if Ripping.attempts_in_cycle(rip.id, rip.cycle_number) < 2 do
-      {:ok, requeued_rip} = Ripping.requeue_after_recovery(rip.id)
-      ensure_job(requeued_rip)
+      if rip.status in [:pending, :retrying] and active_job?(rip.active_job_id) do
+        :ok
+      else
+        {:ok, requeued_rip} = Ripping.requeue_after_recovery(rip.id)
+        ensure_job(requeued_rip)
+      end
     else
       {:ok, _rip} = Ripping.fail(rip.id, "Rip interrupted and no attempts remain in this cycle")
     end
@@ -111,5 +160,15 @@ defmodule Jack.Ripper.StartupReconciler do
   defp recheck_ms do
     Application.get_env(:jack, :rip, [])
     |> Keyword.get(:disc_recheck_ms, :timer.minutes(5))
+  end
+
+  defp waiting_expired?(%Rip{waiting_for_disc_since: nil}), do: false
+
+  defp waiting_expired?(%Rip{waiting_for_disc_since: started_at}) do
+    DateTime.diff(DateTime.utc_now(:second), started_at, :second) >=
+      div(
+        Application.get_env(:jack, :rip, []) |> Keyword.get(:waiting_expiry_ms, :timer.hours(24)),
+        1000
+      )
   end
 end

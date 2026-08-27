@@ -160,6 +160,18 @@ defmodule JackWeb.RipJobsLive do
                       <.icon name="hero-eye" class="size-4" /> View
                     </.link>
                     <.button
+                      :if={job.status == :pending}
+                      id={"rip-job-start-#{job.id}"}
+                      variant={:outline}
+                      color={:success}
+                      size={:sm}
+                      phx-click="start_rip"
+                      phx-value-rip-id={job.id}
+                      phx-disable-with="Starting..."
+                    >
+                      <.icon name="hero-play" class="size-4" /> Start rip
+                    </.button>
+                    <.button
                       :if={job.status == :waiting_for_disc}
                       id={"rip-job-check-again-#{job.id}"}
                       variant={:outline}
@@ -278,6 +290,15 @@ defmodule JackWeb.RipJobsLive do
       rip_id,
       &Media.check_rip_again(socket.assigns.current_scope, &1),
       "Rip check requested"
+    )
+  end
+
+  def handle_event("start_rip", %{"rip-id" => rip_id}, socket) do
+    run_rip_action(
+      socket,
+      rip_id,
+      &Media.start_rip(socket.assigns.current_scope, &1),
+      "Rip started"
     )
   end
 

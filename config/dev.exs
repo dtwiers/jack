@@ -8,7 +8,12 @@ config :jack, Jack.Repo,
   database: "jack_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
+  parameters: [timezone: "UTC"],
   pool_size: 10
+
+config :jack, :rip,
+  staging_root: System.get_env("JACK_RIP_STAGING_ROOT") || "/tmp/jack/rips",
+  create_staging_root: true
 
 # For development, we disable any cache and enable
 # debugging and code reloading.

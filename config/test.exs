@@ -14,6 +14,7 @@ config :jack, Jack.Repo,
   password: "postgres",
   hostname: "localhost",
   database: "jack_test#{System.get_env("MIX_TEST_PARTITION")}",
+  parameters: [timezone: "UTC"],
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
 

@@ -16,7 +16,9 @@ Existing authenticated LiveViews are in `lib/jack_web/router.ex` under the exist
 
 `rips` is currently the only media table. It is represented by `Jack.Media.Rip` and updated through `Jack.Media`.
 
-`Jack.Media` broadcasts rip changes over `user:#{user_id}:rips`.
+`Jack.Media` broadcasts committed rip changes over the global `"rips"` topic.
+Rips are shared by authenticated household users; the creator field is
+attribution only.
 
 There are no existing IMDb, OMDb, TMDB, or TVDB clients.
 
@@ -267,7 +269,7 @@ Add to `Jack.Media`:
 
 ```elixir
 def lock_rip_identity(%Scope{} = scope, %Rip{} = rip, attrs) do
-  true = rip.user_id == scope.user.id
+  # The authenticated scope authorizes access, but Rips are household-global.
 
   attrs = %{
     identity_source: attrs.source,

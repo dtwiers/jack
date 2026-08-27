@@ -1,11 +1,11 @@
 defmodule Jack.Ripper.DiscValidator do
   @moduledoc false
 
-  @callback validate(non_neg_integer(), String.t()) ::
+  @callback validate(non_neg_integer(), String.t(), keyword()) ::
               :ok | {:error, :disc_missing | :disc_mismatch | term()}
 
-  def validate(drive_index, expected_fingerprint) do
-    implementation().validate(drive_index, expected_fingerprint)
+  def validate(drive_index, expected_fingerprint, opts \\ []) do
+    implementation().validate(drive_index, expected_fingerprint, opts)
   end
 
   defp implementation do

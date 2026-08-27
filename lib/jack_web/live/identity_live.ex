@@ -28,7 +28,7 @@ defmodule JackWeb.IdentityLive do
           |> assign(:selected_detail, nil)
           |> assign(:searching?, false)
           |> assign(:confirming?, false)
-          |> assign(:manual_override?, false)
+          |> assign(:manual_override?, true)
           |> assign(:provider_statuses, %{})
           |> assign(:identity_form, nil)
           |> stream(:results, [], reset: true)
@@ -178,7 +178,7 @@ defmodule JackWeb.IdentityLive do
          socket
          |> assign(:target, refreshed_target)
          |> assign(:current_identity, refreshed_target.current_identity)
-         |> assign(:manual_override?, false)
+         |> assign(:manual_override?, true)
          |> stream(:results, [], reset: true)
          |> put_flash(:info, "Identity locked manually!")}
 
@@ -261,7 +261,7 @@ defmodule JackWeb.IdentityLive do
   end
 
   @impl true
-  def handle_info({:updated, _rip}, socket) do
+  def handle_info({event, _rip}, socket) when event in [:created, :updated, :deleted] do
     {:noreply, socket}
   end
 
@@ -616,32 +616,41 @@ defmodule JackWeb.IdentityLive do
   end
 
   defp manual_override_form(assigns) do
-    ~H"""
-    <.form
-      :let={f}
-      for={
-        to_form(%{
+    form =
+      to_form(
+        %{
           "source" => "imdb",
           "source_id" => "",
           "media_kind" => "movie",
           "content_kind" => "movie"
-        })
-      }
-      as={:manual}
+        },
+        as: :manual
+      )
+
+    assigns = assign(assigns, :form, form)
+
+    ~H"""
+    <.form
+      for={@form}
       id="identity-manual-form"
       phx-submit="manual_lock"
     >
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <.input field={f[:source]} type="select" label="Source" options={~w(imdb tmdb tvdb)} />
         <.input
-          field={f[:source_id]}
+          field={@form[:source]}
+          type="select"
+          label="Source"
+          options={~w(imdb tmdb tvdb)}
+        />
+        <.input
+          field={@form[:source_id]}
           type="text"
           label="Source ID"
           placeholder="tt1234567 or numeric"
           required
         />
         <.input
-          field={f[:media_kind]}
+          field={@form[:media_kind]}
           type="select"
           label="Media Kind"
           options={~w(movie series episode season special extra)}
@@ -649,13 +658,13 @@ defmodule JackWeb.IdentityLive do
       </div>
       <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <.input
-          field={f[:content_kind]}
+          field={@form[:content_kind]}
           type="select"
           label="Content Kind"
           options={~w(movie movie_part episode special extra)}
         />
-        <.input field={f[:season_number]} type="number" label="Season Number" />
-        <.input field={f[:episode_number]} type="number" label="Episode Number" />
+        <.input field={@form[:season_number]} type="number" label="Season Number" />
+        <.input field={@form[:episode_number]} type="number" label="Episode Number" />
       </div>
       <div class="mt-6">
         <.button type="submit" variant={:outline} color={:warning}>

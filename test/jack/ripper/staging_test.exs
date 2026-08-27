@@ -64,6 +64,16 @@ defmodule Jack.Ripper.StagingTest do
     assert {:error, :invalid_staging_root} = Staging.prepare_attempt(1, 1)
   end
 
+  test "creates a missing configured root" do
+    missing_root =
+      Path.join(System.tmp_dir!(), "jack-missing-root-#{System.unique_integer([:positive])}")
+
+    ApplicationEnv.put(:jack, :rip, staging_root: missing_root)
+
+    assert :ok = Staging.ensure_root()
+    assert File.dir?(missing_root)
+  end
+
   test "rejects a symlinked configured root", %{root: root, sibling: sibling} do
     linked_root = Path.join(root, "linked-root")
     File.mkdir_p!(Path.join(sibling, "rip-9"))

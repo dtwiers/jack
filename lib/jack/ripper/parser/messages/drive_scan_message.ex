@@ -94,7 +94,8 @@ defimpl Jack.Ripper.StateReducer, for: Jack.Ripper.Parser.Messages.DriveScanMess
             [drive | drives]
 
           idx ->
-            List.replace_at(drives, idx, drive)
+            current_drive = Enum.at(drives, idx)
+            List.replace_at(drives, idx, %{drive | operation: current_drive.operation})
         end
       end
     )

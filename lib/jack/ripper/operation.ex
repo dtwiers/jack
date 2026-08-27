@@ -13,7 +13,7 @@ defmodule Jack.Ripper.Operation do
     field :port, port(), enforce: false
     field :owner_pid, pid(), enforce: false
     field :status, :running | :completed | :cancelled, default: :running
-    field :rip_id, pos_integer(), enforce: false
+    field :rip_id, pos_integer() | nil, enforce: false
     field :attempt_number, pos_integer(), enforce: false
   end
 end

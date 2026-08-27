@@ -13,12 +13,21 @@ defmodule Jack.Ripper.Staging do
     end
   end
 
+  def ensure_root do
+    with {:ok, root} <- root(),
+         :ok <- File.mkdir_p(root) do
+      validate_root(root)
+    end
+  end
+
   def prepare_attempt(rip_id, attempt_number)
       when is_integer(rip_id) and is_integer(attempt_number) do
     with {:ok, root} <- root(),
          :ok <- validate_root(root),
+         {:ok, rip_root} <- contained_path(root, rip_id),
+         :ok <- ensure_directory(rip_root),
          {:ok, path} <- contained_path(root, rip_id, attempt_number),
-         :ok <- File.mkdir_p(path),
+         :ok <- create_fresh_directory(path),
          :ok <- reject_symlinks(root, path) do
       {:ok, path}
     end
@@ -40,6 +49,36 @@ defmodule Jack.Ripper.Staging do
     else
       false -> {:error, :empty_file}
       {:ok, _} -> {:error, :not_regular_file}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def valid_output_file?(file_path, output_directory)
+      when is_binary(file_path) and is_binary(output_directory) do
+    with {:ok, staging_root} <- root(),
+         :ok <- validate_root(staging_root),
+         :ok <- validate_output_directory(output_directory),
+         :ok <- ensure_contained(output_directory, file_path),
+         :ok <- reject_symlinks(staging_root, file_path),
+         {:ok, %File.Stat{type: :regular, size: size}} <- File.lstat(file_path),
+         true <- size > 0 do
+      :ok
+    else
+      false -> {:error, :empty_file}
+      {:ok, _} -> {:error, :not_regular_file}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def validate_output_directory(directory) when is_binary(directory) do
+    with {:ok, staging_root} <- root(),
+         :ok <- validate_root(staging_root),
+         :ok <- ensure_contained(staging_root, directory),
+         :ok <- reject_symlinks(staging_root, directory),
+         {:ok, %File.Stat{type: :directory}} <- File.lstat(directory) do
+      :ok
+    else
+      {:ok, _} -> {:error, :invalid_attempt_directory}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -88,6 +127,66 @@ defmodule Jack.Ripper.Staging do
       {:ok, %File.Stat{type: :symlink}} -> {:error, :symlink_not_allowed}
       {:ok, _} -> {:error, :invalid_staging_root}
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp ensure_directory(path) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory}} ->
+        :ok
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:error, :symlink_not_allowed}
+
+      {:ok, _} ->
+        {:error, :invalid_staging_path}
+
+      {:error, :enoent} ->
+        case File.mkdir(path) do
+          :ok -> :ok
+          {:error, :eexist} -> ensure_directory(path)
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp create_fresh_directory(path) do
+    case File.lstat(path) do
+      {:ok, stat} -> existing_attempt_directory(path, stat)
+      {:error, :enoent} -> make_directory(path)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp existing_attempt_directory(_path, %File.Stat{type: :symlink}),
+    do: {:error, :symlink_not_allowed}
+
+  defp existing_attempt_directory(path, %File.Stat{type: :directory}),
+    do: recreate_empty_directory(path)
+
+  defp existing_attempt_directory(_path, _stat), do: {:error, :invalid_attempt_directory}
+
+  defp make_directory(path) do
+    case File.mkdir(path) do
+      :ok -> :ok
+      {:error, :eexist} -> create_fresh_directory(path)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp recreate_empty_directory(path) do
+    case File.ls(path) do
+      {:ok, []} ->
+        with :ok <- File.rmdir(path), do: create_fresh_directory(path)
+
+      {:ok, _entries} ->
+        {:error, :attempt_directory_exists}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

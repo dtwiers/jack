@@ -29,7 +29,7 @@ defmodule JackWeb.StatusSummary do
       encode_label: "No active jobs",
       encode_jobs: []
     }
-    |> Map.merge(rip_summary(rips))
+    |> Map.merge(rip_summary(state, rips))
   end
 
   def format_pct(value) when is_float(value) do
@@ -155,8 +155,12 @@ defmodule JackWeb.StatusSummary do
   defp normalize_progress(value, max) when is_number(value) and is_number(max),
     do: value / max * 100.0
 
-  defp rip_summary(rips) do
-    active_rip = Enum.find(rips, &active_rip?/1)
+  defp rip_summary(state, rips) do
+    active_rip =
+      case active_hardware_rip(state, rips) do
+        nil -> Enum.find(rips, &active_rip?/1)
+        rip -> rip
+      end
 
     %{
       active_rip: active_rip,
@@ -166,6 +170,19 @@ defmodule JackWeb.StatusSummary do
       rip_progress: rip_progress(active_rip),
       rip_cancellable?: not is_nil(active_rip) and cancellable_rip?(active_rip)
     }
+  end
+
+  defp active_hardware_rip(state, rips) do
+    operation =
+      state.active_ripper_operations
+      |> Map.values()
+      |> Enum.find(fn operation ->
+        operation.status == :running and operation.kind in [:validation, :rip] and
+          not is_nil(operation.rip_id)
+      end)
+
+    rip_id = if operation, do: operation.rip_id
+    Enum.find(rips, &(&1.id == rip_id))
   end
 
   defp active_rip?(rip),

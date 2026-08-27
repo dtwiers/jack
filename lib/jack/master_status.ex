@@ -10,8 +10,10 @@ defmodule Jack.MasterStatus do
 
   use GenServer
   use TypedStruct
+  require Logger
 
   alias Jack.Ripper.Operation
+  alias Jack.Ripper.Parser.Messages.DriveScanMessage
   alias Jack.Ripper.ProcessAPI
   alias Jack.Ripper.State, as: RipperState
   alias Phoenix.PubSub
@@ -34,11 +36,17 @@ defmodule Jack.MasterStatus do
 
   @impl true
   def handle_cast({:ripper_log_message, message, opts}, state) do
-    if active_operation_for_message?(state, opts) do
-      new_ripper_state = RipperState.reduce(message, state.ripper_state, opts)
-      new_state = %{state | ripper_state: new_ripper_state}
-      update_notify(new_state)
-      {:noreply, new_state}
+    if active_operation_for_message?(state, message, opts) do
+      try do
+        new_ripper_state = RipperState.reduce(message, state.ripper_state, opts)
+        new_state = %{state | ripper_state: new_ripper_state}
+        update_notify(new_state)
+        {:noreply, new_state}
+      rescue
+        error ->
+          Logger.warning("Ignoring invalid MakeMKV state message: #{Exception.message(error)}")
+          {:noreply, state}
+      end
     else
       {:noreply, state}
     end
@@ -46,18 +54,7 @@ defmodule Jack.MasterStatus do
 
   @impl true
   def handle_cast({:register_ripper_operation, %Operation{} = operation}, state) do
-    operation = ensure_operation_id(operation)
-
-    ripper_state = ensure_operation_drive(state.ripper_state, operation)
-
-    new_state = %{
-      state
-      | ripper_state: ripper_state,
-        active_ripper_operations: Map.put(state.active_ripper_operations, operation.id, operation)
-    }
-
-    update_notify(new_state)
-    {:noreply, new_state}
+    {:noreply, register_operation(state, operation)}
   end
 
   @impl true
@@ -81,6 +78,12 @@ defmodule Jack.MasterStatus do
   end
 
   @impl true
+  def handle_call({:register_ripper_operation, %Operation{} = operation}, _from, state) do
+    new_state = register_operation(state, operation)
+    {:reply, :ok, new_state}
+  end
+
+  @impl true
   def handle_call(:get_state, _from, state) do
     {:reply, state, state}
   end
@@ -99,11 +102,30 @@ defmodule Jack.MasterStatus do
   def handle_call({:stop_rip, rip_id}, _from, state) do
     operation_id =
       Enum.find_value(state.active_ripper_operations, fn
-        {operation_id, %Operation{kind: :rip, rip_id: ^rip_id}} -> operation_id
-        _ -> nil
+        {operation_id, %Operation{kind: kind, rip_id: ^rip_id}}
+        when kind in [:validation, :rip] ->
+          operation_id
+
+        _ ->
+          nil
       end)
 
     {:reply, :ok, cancel_operation(state, operation_id)}
+  end
+
+  @impl true
+  def handle_call({:rip_operation_active, rip_id}, _from, state) do
+    active? =
+      Enum.any?(state.active_ripper_operations, fn
+        {_operation_id, %Operation{kind: kind, rip_id: ^rip_id, status: :running}}
+        when kind in [:validation, :rip] ->
+          true
+
+        _ ->
+          false
+      end)
+
+    {:reply, active?, state}
   end
 
   @impl true
@@ -151,7 +173,7 @@ defmodule Jack.MasterStatus do
   end
 
   def register_ripper_operation(%Operation{} = operation) do
-    GenServer.cast(__MODULE__, {:register_ripper_operation, operation})
+    GenServer.call(__MODULE__, {:register_ripper_operation, operation})
   end
 
   def ripper_log_message(message, opts \\ []) do
@@ -186,12 +208,31 @@ defmodule Jack.MasterStatus do
     GenServer.call(__MODULE__, {:stop_rip, rip_id})
   end
 
+  def rip_operation_active?(rip_id) do
+    GenServer.call(__MODULE__, {:rip_operation_active, rip_id})
+  end
+
   def try_acquire_optical_lock(owner) do
     GenServer.call(__MODULE__, {:try_acquire_optical_lock, owner})
   end
 
   def release_optical_lock(owner) do
     GenServer.call(__MODULE__, {:release_optical_lock, owner})
+  end
+
+  defp register_operation(state, operation) do
+    operation = ensure_operation_id(operation)
+
+    ripper_state = ensure_operation_drive(state.ripper_state, operation)
+
+    new_state = %{
+      state
+      | ripper_state: ripper_state,
+        active_ripper_operations: Map.put(state.active_ripper_operations, operation.id, operation)
+    }
+
+    update_notify(new_state)
+    new_state
   end
 
   defp update_notify(state) do
@@ -241,21 +282,27 @@ defmodule Jack.MasterStatus do
   defp ensure_operation_id(%Operation{id: nil} = operation), do: %{operation | id: make_ref()}
   defp ensure_operation_id(%Operation{} = operation), do: operation
 
-  defp active_operation_for_message?(state, opts) do
+  defp active_operation_for_message?(state, message, opts) do
     case Keyword.get(opts, :operation_id) do
       nil ->
-        true
+        Keyword.get(opts, :operation) == :scan or match?(%DriveScanMessage{}, message)
 
       operation_id ->
         case Map.get(state.active_ripper_operations, operation_id) do
-          %Operation{status: :running, drive_index: drive_index} ->
-            drive_index == Keyword.get(opts, :drive_index)
+          %Operation{status: :running, drive_index: drive_index, kind: kind} ->
+            drive_index == Keyword.get(opts, :drive_index) and
+              operation_kind_matches?(kind, Keyword.get(opts, :operation))
 
           _ ->
             false
         end
     end
   end
+
+  defp operation_kind_matches?(:validation, :validation), do: true
+  defp operation_kind_matches?(:validation, :info), do: true
+  defp operation_kind_matches?(kind, kind), do: true
+  defp operation_kind_matches?(_kind, _operation), do: false
 
   defp complete_scan(state, operation_id) do
     {operation, new_state} = remove_operation(state, operation_id)
@@ -303,6 +350,9 @@ defmodule Jack.MasterStatus do
 
       {operation_id, %Operation{} = operation} ->
         if is_port(operation.port), do: ProcessAPI.kill(operation.port)
+
+        if is_pid(operation.owner_pid),
+          do: send(operation.owner_pid, {:ripper_cancelled, operation_id})
 
         new_state = %{
           state

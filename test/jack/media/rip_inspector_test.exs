@@ -1,7 +1,8 @@
 defmodule Jack.Media.RipInspectorTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Jack.Media.RipInspector
+  alias Jack.TestSupport.ApplicationEnv
 
   describe "file_present?/1" do
     test "returns true when an mkv file exists" do
@@ -82,6 +83,27 @@ defmodule Jack.Media.RipInspectorTest do
 
       assert {:error, :file_not_found} = RipInspector.inspect_output(output_dir)
     end
+
+    test "classifies an empty MKV" do
+      output_dir = unique_tmp_dir("rip_inspector_empty")
+      File.mkdir_p!(output_dir)
+      File.write!(Path.join(output_dir, "movie.mkv"), "")
+
+      assert {:error, :empty_file} = RipInspector.inspect_output(output_dir)
+    end
+  end
+
+  test "does not report an external file as a configured Rip output" do
+    root = unique_tmp_dir("rip_inspector_root")
+    output_dir = Path.join(root, "rip-1/attempt-1")
+    external = unique_tmp_dir("rip_inspector_external")
+    file_path = Path.join(external, "movie.mkv")
+    File.mkdir_p!(output_dir)
+    File.mkdir_p!(external)
+    File.write!(file_path, "output")
+    ApplicationEnv.put(:jack, :rip, staging_root: root)
+
+    refute RipInspector.file_present?(file_path, output_dir)
   end
 
   describe "log_failure/3" do

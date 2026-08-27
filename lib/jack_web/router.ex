@@ -75,8 +75,15 @@ defmodule JackWeb.Router do
       live "/ripper/:drive_index", DiscDetailLive, :show
     end
 
-    get "/rips/:id/video", RipVideoController, :show
     post "/users/update-password", UserSessionController, :update_password
+  end
+
+  # Rip video streaming accepts a browser session or a signed token so
+  # external players (mpv, VLC) can stream without a browser login.
+  scope "/", JackWeb do
+    pipe_through [:browser]
+
+    get "/rips/:id/video", RipVideoController, :show
   end
 
   scope "/", JackWeb do
