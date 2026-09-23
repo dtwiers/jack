@@ -6,7 +6,7 @@ status: in_progress
 priority: critical
 depends_on: []
 created: 2026-07-28
-updated: 2026-07-28
+updated: 2026-08-27
 ---
 
 # RIP-001: Reliable Rip Execution
@@ -75,8 +75,12 @@ copies its locked identity, if any.
   `failed`, and `cancelled`.
 - A Rip starts as `pending`. A worker atomically claims only an eligible
   pending/retryable Rip so duplicate delivery cannot run the same title twice.
-- Disc validation occurs before a physical attempt. It does not create an
-  attempt directory or consume an attempt.
+- A title selected from the current title-selection screen may skip disc
+  validation for its first physical attempt because the title was just read
+  from that disc. Every later physical attempt, including automatic/manual
+  retry, waiting-disc recheck, rerip, and recovery requeue, validates the
+  expected fingerprint first. Validation does not create an attempt directory
+  or consume an attempt.
 - An absent or mismatched disc changes the Rip to `waiting_for_disc`, checks
   again every five minutes, supports an immediate Check Again action, and
   fails after 24 continuous hours. This failure is manually retryable and does
@@ -123,6 +127,8 @@ copies its locked identity, if any.
   configuration, missing executable, or invalid staging storage.
 - Before a retry invokes MakeMKV, revalidate a valid output left by a crash or
   transient validation failure and finalize it instead of rereading the disc.
+  This output-only recovery path does not require a disc read because it does
+  not start another physical attempt.
 - On application startup, reconcile an active Rip. Requeue it only when the
   current cycle has an unused attempt; otherwise make it failed. Never leave
   it silently active.
@@ -217,6 +223,10 @@ end-to-end single-title execution.
 
 - A title starts immediately after its Rip is created; identity is required
   before later encoding, not before ripping.
+- The first physical attempt created directly from the current title scan may
+  trust that scan and skip a second disc validation. All later physical
+  attempts validate the stored fingerprint first; valid output-only recovery
+  does not perform another disc read.
 - One Oban job represents one MakeMKV title.
 - MakeMKV retains all of its default tracks.
 - Output attempts use separate directories and partial data is preserved.
@@ -234,9 +244,10 @@ None.
   unique Oban job, with no duplicate execution under repeated delivery.
 - [ ] The worker executes independently of the originating LiveView and uses a
   created, absolute, contained attempt directory under the staging root.
-- [ ] The expected disc fingerprint is validated before MakeMKV runs; absent
-  media waits, can be checked again, and fails after 24 hours without consuming
-  a physical attempt.
+- [ ] A first physical attempt selected from the current title scan may skip
+  duplicate disc validation; every later physical attempt validates the
+  expected fingerprint first. Absent or mismatched media waits, can be checked
+  again, and fails after 24 hours without consuming a physical attempt.
 - [ ] The status bar, dashboard, Rip list, and Rip detail update for durable
   progress and all lifecycle outcomes.
 - [ ] Every physical invocation creates a correct RipAttempt, and parent timing

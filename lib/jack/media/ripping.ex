@@ -165,7 +165,8 @@ defmodule Jack.Media.Ripping do
            error_message: nil,
            finished_at: nil,
            waiting_for_disc_since: nil,
-           active_job_id: nil
+           active_job_id: nil,
+           skip_disc_validation: false
          }}
       else
         {:error, :not_retryable}
@@ -199,7 +200,12 @@ defmodule Jack.Media.Ripping do
   def check_again(rip_id) do
     transition(rip_id, fn rip ->
       if rip.status == :waiting_for_disc do
-        {:ok, %{status: :pending, current_task: "Checking for expected disc"}}
+        {:ok,
+         %{
+           status: :pending,
+           current_task: "Checking for expected disc",
+           skip_disc_validation: false
+         }}
       else
         {:error, :not_waiting_for_disc}
       end

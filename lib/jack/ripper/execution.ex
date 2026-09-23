@@ -8,7 +8,7 @@ defmodule Jack.Ripper.Execution do
   alias Jack.Ripper.{DiscValidator, Operation, Parser, ProcessRunner, Staging, State}
 
   @rip_prelude ~w(-r --messages=-stdout --progress=-stdout --noscan)
-  @progress_attempt_default_ms 200
+  @progress_attempt_default_ms 2_000
 
   def perform(job) do
     case Ripping.claim(rip_id(job), job.id) do

@@ -9,6 +9,28 @@ Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
 
 Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
 
+## Rip Operations
+
+Production startup requires `JACK_RIP_STAGING_ROOT` to be an absolute path.
+The Jack service user must be able to create, read, and remove files below this
+directory. Each Rip uses a contained tree below the staging root and retains
+partial output until the terminal Rip is deleted.
+
+MakeMKV and ffprobe use `makemkvcon` and `ffprobe` from `PATH` by default. Set
+`JACK_MAKEMKVCON_PATH` or `JACK_FFPROBE_PATH` when the service user needs an
+explicit executable path. Verify that both executables are available to the
+service user, not only to an interactive shell.
+
+The Oban `:rip` queue is intentionally limited to one job because optical
+operations are globally serialized. MakeMKV inactivity timeout, expected-disc
+recheck, ffprobe timeout, and automatic retry delay are application settings;
+they are not environment variables.
+
+Before declaring RIP-001 complete, run and record the deployment-host checks in
+[`features/rip-001-real-disc-checklist.md`](features/rip-001-real-disc-checklist.md).
+The checklist covers completion, validation-required retries, cancellation,
+restart recovery, deletion safety, and shared-user access.
+
 ## Learn more
 
 * Official website: https://www.phoenixframework.org/

@@ -21,13 +21,14 @@ defmodule Jack.Media.RippingTest do
 
   test "attempt numbers increase across cycles" do
     scope = user_scope_fixture()
-    rip = rip_fixture(scope)
+    rip = rip_fixture(scope, %{skip_disc_validation: true})
 
     assert {:ok, first_attempt} = Ripping.begin_attempt(rip.id, "/tmp/rip-#{rip.id}/attempt-1")
     assert first_attempt.attempt_number == 1
     assert {:ok, _} = Ripping.finish_attempt(rip.id, first_attempt.id, :failed, "Read error")
     assert {:ok, _rip} = Ripping.fail(rip.id, "Read error")
     assert {:ok, _rip} = Ripping.retry(rip.id)
+    assert Media.get_rip!(scope, rip.id).skip_disc_validation == false
 
     assert {:ok, second_attempt} = Ripping.begin_attempt(rip.id, "/tmp/rip-#{rip.id}/attempt-2")
     assert second_attempt.attempt_number == 2
@@ -86,6 +87,15 @@ defmodule Jack.Media.RippingTest do
 
     assert {:ok, claimed} = Ripping.claim(rip.id, job.id)
     assert claimed.status == :validating_disc
+  end
+
+  test "a lower-level waiting check requires disc validation" do
+    scope = user_scope_fixture()
+    rip = rip_fixture(scope, %{status: :waiting_for_disc, skip_disc_validation: true})
+
+    assert {:ok, checked} = Ripping.check_again(rip.id)
+    assert checked.status == :pending
+    assert checked.skip_disc_validation == false
   end
 
   test "only the first delivery can claim a Rip" do

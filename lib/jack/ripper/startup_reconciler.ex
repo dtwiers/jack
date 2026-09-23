@@ -83,9 +83,34 @@ defmodule Jack.Ripper.StartupReconciler do
             {:ok, _rip} = Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata)
 
           :error ->
-            {:ok, _attempt} = Ripping.finish_attempt(rip.id, attempt.id, :interrupted)
-            requeue_or_fail(Repo.get!(Rip, rip.id))
+            reconcile_interrupted_attempt(rip, attempt)
         end
+    end
+  end
+
+  defp reconcile_interrupted_attempt(rip, %{status: :cancelled}) do
+    {:ok, _rip} = Ripping.cancel(rip.id)
+  end
+
+  defp reconcile_interrupted_attempt(rip, %{status: status})
+       when status in [:failed, :interrupted] do
+    requeue_or_fail(rip)
+  end
+
+  defp reconcile_interrupted_attempt(rip, attempt) do
+    case Ripping.finish_attempt(rip.id, attempt.id, :interrupted) do
+      {:ok, _attempt} -> requeue_or_fail(Repo.get!(Rip, rip.id))
+      {:error, :attempt_terminal} -> reconcile_terminal_attempt(rip)
+    end
+  end
+
+  defp reconcile_terminal_attempt(rip) do
+    case Ripping.current_attempt(rip.id) do
+      %{status: :cancelled} ->
+        {:ok, _rip} = Ripping.cancel(rip.id)
+
+      _attempt ->
+        requeue_or_fail(Repo.get!(Rip, rip.id))
     end
   end
 

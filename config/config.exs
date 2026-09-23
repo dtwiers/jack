@@ -46,7 +46,7 @@ config :jack, :rip,
   automatic_retry_ms: :timer.seconds(30),
   waiting_expiry_ms: :timer.hours(24),
   optical_retry_seconds: 5,
-  progress_persist_interval_ms: 200,
+  progress_persist_interval_ms: 2_000,
   stream_token_ttl_seconds: 3600
 
 # Configures the endpoint

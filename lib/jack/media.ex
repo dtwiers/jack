@@ -240,6 +240,7 @@ defmodule Jack.Media do
     end)
     |> case do
       {:ok, updated_rip} ->
+        wake_rip_queue()
         broadcast_rip({:updated, updated_rip})
         {:ok, updated_rip}
 

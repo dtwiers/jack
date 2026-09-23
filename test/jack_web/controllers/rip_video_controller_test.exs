@@ -84,6 +84,18 @@ defmodule JackWeb.RipVideoControllerTest do
     assert response(conn, 200) == "0123456789"
   end
 
+  test "serves a completed Rip to an authenticated non-creator" do
+    %{rip: rip} = completed_rip_fixture("0123456789")
+    other_user = user_fixture()
+
+    conn =
+      build_conn()
+      |> log_in_user(other_user)
+      |> get(~p"/rips/#{rip.id}/video")
+
+    assert response(conn, 200) == "0123456789"
+  end
+
   test "serves a byte range with a valid signed token" do
     %{rip: rip} = completed_rip_fixture("0123456789")
 

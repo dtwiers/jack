@@ -96,4 +96,25 @@ defmodule JackWeb.RipJobsLiveTest do
 
     assert Media.get_rip!(scope, waiting.id).status == :pending
   end
+
+  test "a second authenticated user sees and retries a shared Rip", %{scope: scope} do
+    failed = rip_fixture(scope, %{disc_name: "Shared Failed", status: :failed})
+
+    other_conn = build_conn() |> log_in_user(Jack.AccountsFixtures.user_fixture())
+    {:ok, view, _html} = live(other_conn, ~p"/rips")
+
+    assert has_element?(view, "#rip-job-card-#{failed.id}")
+    assert has_element?(view, "#rip-job-retry-#{failed.id}")
+
+    view
+    |> element("#rip-job-retry-#{failed.id}")
+    |> render_click()
+
+    retried = Media.get_rip!(scope, failed.id)
+    assert retried.status == :pending
+    assert retried.created_by_user_id == scope.user.id
+
+    refute has_element?(view, "#rip-job-retry-#{failed.id}")
+    assert has_element?(view, "#rip-job-start-#{failed.id}")
+  end
 end

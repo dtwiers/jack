@@ -1,6 +1,7 @@
 defmodule Jack.Ripper.RipWorkerTest do
   use Jack.DataCase, async: false
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Jack.Media
   alias Jack.Media.Rip
   alias Jack.Media.Ripping
@@ -85,6 +86,29 @@ defmodule Jack.Ripper.RipWorkerTest do
     assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
   end
 
+  test "duplicate worker delivery does not invoke MakeMKV twice" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 1, fn on_port_open, args ->
+      assert "mkv" in args
+      on_port_open.(self())
+      File.write!(Path.join(List.last(args), "Example.mkv"), "output")
+      [{:exit, 0}]
+    end)
+
+    expect(CommandRunnerMock, :run, fn "ffprobe", _args, timeout: 30_000 ->
+      {:ok, "codec_name=h264\nwidth=1920\nheight=1080\n", 0}
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert :ok = RipWorker.perform(job)
+    assert :ok = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).status == :completed
+    assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
+  end
+
   test "snoozes a missing-disc check for five minutes" do
     ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
 
@@ -135,6 +159,42 @@ defmodule Jack.Ripper.RipWorkerTest do
     completed = Media.get_rip!(scope, rip.id)
     assert completed.status == :completed
     assert completed.skip_disc_validation == false
+  end
+
+  test "validates the disc before an automatic retry" do
+    ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
+
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 3, fn on_port_open, args ->
+      cond do
+        "mkv" in args and Process.get(:retry_mkv_calls, 0) == 0 ->
+          Process.put(:retry_mkv_calls, 1)
+          on_port_open.(self())
+          [{:exit, 1}]
+
+        "info" in args ->
+          on_port_open.(self())
+          validation_records() ++ [{:exit, 0}]
+
+        "mkv" in args ->
+          on_port_open.(self())
+          File.write!(Path.join(List.last(args), "Example.mkv"), "output")
+          [{:exit, 0}]
+      end
+    end)
+
+    expect(CommandRunnerMock, :run, fn "ffprobe", _args, timeout: 30_000 ->
+      {:ok, "codec_name=h264\nwidth=1920\nheight=1080\n", 0}
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).skip_disc_validation == false
+    assert :ok = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).status == :completed
   end
 
   test "rechecks a waiting Rip and creates its first attempt only after validation" do
@@ -231,6 +291,276 @@ defmodule Jack.Ripper.RipWorkerTest do
     assert completed.status == :completed
     assert completed.file_path == Path.join(attempt_directory, "Example.mkv")
     assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
+  end
+
+  test "fails the Rip when a second nonzero MakeMKV exit exhausts the cycle" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 2, fn on_port_open, args ->
+      assert "mkv" in args
+      on_port_open.(self())
+      [{:exit, 1}]
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).status == :retrying
+
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "MakeMKV exited with status 1"
+
+    assert [
+             %{attempt_number: 1, status: :failed, exit_code: 1},
+             %{attempt_number: 2, status: :failed, exit_code: 1}
+           ] = Ripping.list_attempts(rip.id)
+  end
+
+  test "retries a MakeMKV timeout once before failing the Rip" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 2, fn on_port_open, args ->
+      assert "mkv" in args
+      on_port_open.(self())
+      [{:line, "PRGV:100,100,1000"}, {:timeout_exceeded, 300_000}, {:exit, 1}]
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+
+    retrying = Media.get_rip!(scope, rip.id)
+    assert retrying.status == :retrying
+    assert retrying.error_message == "MakeMKV timed out"
+
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "MakeMKV timed out"
+
+    assert [
+             %{attempt_number: 1, status: :failed, validation_result: :pending},
+             %{attempt_number: 2, status: :failed, validation_result: :pending}
+           ] = Ripping.list_attempts(rip.id)
+  end
+
+  test "fails immediately without retry when MakeMKV cannot start" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 1, fn _on_port_open, _args ->
+      raise ErlangError, original: :enoent
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "MakeMKV could not start"
+    assert [%{attempt_number: 1, status: :failed}] = Ripping.list_attempts(rip.id)
+  end
+
+  test "cancellation during MakeMKV wins the completion race" do
+    parent = self()
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, fn on_port_open, args ->
+      assert "mkv" in args
+      on_port_open.(self())
+      send(parent, :rip_port_open)
+
+      receive do
+        {:ripper_cancelled, operation_id} ->
+          send(parent, {:rip_cancelled, operation_id})
+          [{:cancelled, :user_requested}]
+      end
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+    rip_id = rip.id
+    job_id = job.id
+
+    worker =
+      Task.async(fn ->
+        receive do
+          :start -> RipWorker.perform(job)
+        end
+      end)
+
+    Mox.allow(ProcessRunnerMock, self(), worker.pid)
+    Sandbox.allow(Jack.Repo, self(), worker.pid)
+    send(worker.pid, :start)
+
+    assert_receive :rip_port_open
+    assert {:ok, _cancelling} = Media.cancel_rip(scope, rip)
+    assert_receive {:rip_cancelled, {:rip, ^rip_id, ^job_id}}
+    assert :ok = Task.await(worker)
+
+    cancelled = Media.get_rip!(scope, rip.id)
+    assert cancelled.status == :cancelled
+    assert [%{attempt_number: 1, status: :cancelled}] = Ripping.list_attempts(rip.id)
+  end
+
+  test "cancellation during disc validation creates no attempt" do
+    ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
+    parent = self()
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, fn on_port_open, args ->
+      assert "info" in args
+      on_port_open.(self())
+      send(parent, :validation_port_open)
+
+      receive do
+        {:ripper_cancelled, _operation_id} ->
+          [{:cancelled, :user_requested}]
+      end
+    end)
+
+    rip = require_validation(create_and_enqueue_rip(scope))
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    worker =
+      Task.async(fn ->
+        receive do
+          :start -> RipWorker.perform(job)
+        end
+      end)
+
+    Mox.allow(ProcessRunnerMock, self(), worker.pid)
+    Sandbox.allow(Jack.Repo, self(), worker.pid)
+    send(worker.pid, :start)
+
+    assert_receive :validation_port_open
+    assert {:ok, _cancelled} = Media.cancel_rip(scope, rip)
+    assert :ok = Task.await(worker)
+
+    cancelled = Media.get_rip!(scope, rip.id)
+    assert cancelled.status == :cancelled
+    assert Ripping.list_attempts(rip.id) == []
+  end
+
+  test "retries unexpected MakeMKV termination once" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 2, fn on_port_open, args ->
+      assert "mkv" in args
+      on_port_open.(self())
+      []
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).status == :retrying
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "MakeMKV stopped unexpectedly"
+  end
+
+  test "retries a generic MakeMKV runner exception once" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 2, fn _on_port_open, _args ->
+      raise RuntimeError, "runner exploded"
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "MakeMKV stopped unexpectedly"
+    assert length(Ripping.list_attempts(rip.id)) == 2
+  end
+
+  test "classifies empty and multiple MKV output failures across the cycle" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 2, fn on_port_open, args ->
+      output_directory = List.last(args)
+      on_port_open.(self())
+
+      case Process.get(:output_validation_attempts, 0) do
+        0 ->
+          Process.put(:output_validation_attempts, 1)
+          File.write!(Path.join(output_directory, "Example.mkv"), "")
+
+        _ ->
+          File.write!(Path.join(output_directory, "Title1.mkv"), "output")
+          File.write!(Path.join(output_directory, "Title2.mkv"), "output")
+      end
+
+      [{:exit, 0}]
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert {:snooze, 30} = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).status == :retrying
+
+    assert [
+             %{
+               attempt_number: 1,
+               status: :failed,
+               validation_result: :empty,
+               error_message: "The MKV output was empty"
+             }
+           ] = Ripping.list_attempts(rip.id)
+
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "Multiple MKV outputs were produced"
+
+    assert [
+             _first_attempt,
+             %{attempt_number: 2, status: :failed, validation_result: :multiple}
+           ] = Ripping.list_attempts(rip.id)
+  end
+
+  test "fails without retry when the ffprobe executable is missing" do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, 1, fn on_port_open, args ->
+      on_port_open.(self())
+      File.write!(Path.join(List.last(args), "Example.mkv"), "output")
+      [{:exit, 0}]
+    end)
+
+    expect(CommandRunnerMock, :run, 1, fn "ffprobe", _args, timeout: 30_000 ->
+      {:error, :enoent}
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
+
+    assert :ok = RipWorker.perform(job)
+
+    failed = Media.get_rip!(scope, rip.id)
+    assert failed.status == :failed
+    assert failed.error_message == "ffprobe executable was not found"
+
+    assert [
+             %{attempt_number: 1, status: :failed, validation_result: :unprobeable}
+           ] = Ripping.list_attempts(rip.id)
   end
 
   test "throttles progress persistence while MakeMKV streams rapidly" do

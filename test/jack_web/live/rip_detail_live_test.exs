@@ -111,4 +111,30 @@ defmodule JackWeb.RipDetailLiveTest do
     rerip = Media.list_rips(scope) |> Enum.find(&(&1.id != rip.id))
     assert_redirect(view, ~p"/rips/#{rerip.id}")
   end
+
+  test "a second authenticated user sees and operates a shared Rip", %{scope: scope} do
+    rip = rip_fixture(scope)
+    assert {:ok, attempt} = Ripping.begin_attempt(rip.id, "/tmp/rip-#{rip.id}/attempt-1")
+
+    assert {:ok, _attempt} =
+             Ripping.finish_attempt(rip.id, attempt.id, :failed, "MakeMKV exited with status 1")
+
+    assert {:ok, failed} = Ripping.fail(rip.id, "MakeMKV exited with status 1")
+
+    other_conn = build_conn() |> log_in_user(Jack.AccountsFixtures.user_fixture())
+    {:ok, view, _html} = live(other_conn, ~p"/rips/#{failed.id}")
+
+    assert has_element?(view, "#rip-detail-progress")
+    assert has_element?(view, "#rip-attempt-1")
+    assert has_element?(view, "#rip-detail-retry")
+
+    view
+    |> element("#rip-detail-retry")
+    |> render_click()
+
+    retried = Media.get_rip!(scope, failed.id)
+    assert retried.status == :pending
+    assert retried.created_by_user_id == scope.user.id
+    assert has_element?(view, "#rip-detail-start")
+  end
 end
