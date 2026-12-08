@@ -32,23 +32,38 @@ defmodule Jack.Ripper.Execution do
   defp execute(rip, job) do
     operation_id = {:rip, rip.id, job.id}
 
-    case MasterStatus.try_acquire_optical_lock(operation_id) do
-      :ok ->
-        try do
-          validate_then_rip(rip, operation_id)
-        rescue
-          error ->
-            handle_execution_exception(rip, operation_id, error)
-        catch
-          kind, reason ->
-            handle_execution_exception(rip, operation_id, {kind, reason})
-        after
-          MasterStatus.release_optical_lock(operation_id)
+    result =
+      case MasterStatus.try_acquire_optical_lock(operation_id) do
+        :ok ->
+          try do
+            validate_then_rip(rip, operation_id)
+          rescue
+            error ->
+              handle_execution_exception(rip, operation_id, error)
+          catch
+            kind, reason ->
+              handle_execution_exception(rip, operation_id, {kind, reason})
+          after
+            MasterStatus.release_optical_lock(operation_id)
+          end
+
+        {:error, :busy} ->
+          Ripping.defer_validation(rip.id)
+          {:snooze, rip_config(:optical_retry_seconds, 5)}
+      end
+
+    case result do
+      {:retry_after_ms, delay_ms} ->
+        Process.sleep(delay_ms)
+
+        case Ripping.claim(rip.id, job.id) do
+          {:ok, retry_rip} -> execute(retry_rip, job)
+          {:error, reason} when reason in [:not_eligible, :not_found] -> :ok
+          {:error, reason} -> {:error, reason}
         end
 
-      {:error, :busy} ->
-        Ripping.defer_validation(rip.id)
-        {:snooze, rip_config(:optical_retry_seconds, 5)}
+      result ->
+        result
     end
   end
 
@@ -56,14 +71,14 @@ defmodule Jack.Ripper.Execution do
     case recover_existing_output(rip) do
       {:ok, metadata, attempt} ->
         case Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata) do
-          {:ok, _rip} -> :ok
+          {:ok, _rip} -> apply_completed_desired_filename(rip.id)
           {:error, :cancellation_requested} -> cancel_attempt(rip.id, attempt.id)
           {:error, _reason} -> validate_disc_then_rip(rip, operation_id)
         end
 
       :error ->
         if rip.skip_disc_validation do
-          run_attempt(rip, operation_id)
+          run_attempt(rip, operation_id, rip.drive_index)
         else
           validate_disc_then_rip(rip, operation_id)
         end
@@ -96,8 +111,8 @@ defmodule Jack.Ripper.Execution do
     end
   end
 
-  defp validate_result(rip, operation_id, :ok) do
-    run_attempt(rip, operation_id)
+  defp validate_result(rip, operation_id, {:ok, actual_drive_index}) do
+    run_attempt(rip, operation_id, actual_drive_index)
   end
 
   defp validate_result(rip, _operation_id, {:error, reason})
@@ -130,18 +145,21 @@ defmodule Jack.Ripper.Execution do
     end
   end
 
-  defp run_attempt(rip, operation_id) do
+  defp run_attempt(rip, operation_id, actual_drive_index) do
     case Ripping.next_attempt_number(rip.id) do
-      {:ok, attempt_number} -> prepare_attempt(rip, operation_id, attempt_number)
-      {:error, reason} -> fail_without_retry(rip, reason)
+      {:ok, attempt_number} ->
+        prepare_attempt(rip, operation_id, actual_drive_index, attempt_number)
+
+      {:error, reason} ->
+        fail_without_retry(rip, reason)
     end
   end
 
-  defp prepare_attempt(rip, operation_id, attempt_number) do
+  defp prepare_attempt(rip, operation_id, actual_drive_index, attempt_number) do
     case Staging.prepare_attempt(rip.id, attempt_number) do
       {:ok, output_directory} ->
         case Ripping.begin_attempt(rip.id, output_directory) do
-          {:ok, attempt} -> run_makemkv(rip, operation_id, attempt)
+          {:ok, attempt} -> run_makemkv(rip, operation_id, attempt, actual_drive_index)
           {:error, reason} -> fail_without_retry(rip, reason)
         end
 
@@ -150,20 +168,20 @@ defmodule Jack.Ripper.Execution do
     end
   end
 
-  defp run_makemkv(rip, operation_id, attempt) do
+  defp run_makemkv(rip, operation_id, attempt, actual_drive_index) do
     Process.delete({__MODULE__, :last_progress_attrs})
     Process.delete({__MODULE__, :last_progress_attempted_at})
 
     result =
       try do
         ProcessRunner.stream(
-          &register_and_start_attempt(rip, operation_id, attempt, &1),
+          &register_and_start_attempt(rip, operation_id, attempt, actual_drive_index, &1),
           @rip_prelude ++
-            ["mkv", "disc:#{rip.drive_index}", "#{rip.title_index}", attempt.output_directory]
+            ["mkv", "disc:#{actual_drive_index}", "#{rip.title_index}", attempt.output_directory]
         )
         |> Enum.reduce(%{exit_code: nil, timed_out?: false, cancelled?: false}, fn record,
                                                                                    result ->
-          process_record(rip, operation_id, record)
+          process_record(rip, operation_id, actual_drive_index, record)
 
           case record do
             {:exit, code} -> %{result | exit_code: code}
@@ -189,7 +207,7 @@ defmodule Jack.Ripper.Execution do
     finish_runner_result(rip, attempt, result)
   end
 
-  defp register_and_start_attempt(rip, operation_id, attempt, port) do
+  defp register_and_start_attempt(rip, operation_id, attempt, actual_drive_index, port) do
     if Ripping.cancellation_requested?(rip.id) do
       throw({:attempt_not_started, :cancellation_requested})
     end
@@ -197,7 +215,7 @@ defmodule Jack.Ripper.Execution do
     MasterStatus.register_ripper_operation(%Operation{
       id: operation_id,
       kind: :rip,
-      drive_index: rip.drive_index,
+      drive_index: actual_drive_index,
       port: port,
       owner_pid: self(),
       rip_id: rip.id,
@@ -262,7 +280,7 @@ defmodule Jack.Ripper.Execution do
     retry_or_fail(rip, attempt, :unexpected_runner_termination, nil)
   end
 
-  defp process_record(rip, operation_id, record) do
+  defp process_record(rip, operation_id, actual_drive_index, record) do
     Logger.debug("MakeMKV rip #{rip.id}: #{inspect(record)}")
 
     case Parser.parse_line(record) do
@@ -271,12 +289,12 @@ defmodule Jack.Ripper.Execution do
 
       message ->
         MasterStatus.ripper_log_message(message,
-          drive_index: rip.drive_index,
+          drive_index: actual_drive_index,
           operation: :rip,
           operation_id: operation_id
         )
 
-        persist_progress(rip.id, rip.drive_index)
+        persist_progress(rip.id, actual_drive_index)
     end
   end
 
@@ -350,13 +368,49 @@ defmodule Jack.Ripper.Execution do
   defp finalize_success(rip, attempt, output_directory) do
     with {:ok, _attempt} <- Ripping.validate_attempt_output(rip.id, attempt.id),
          :ok <- Staging.validate_attempt_directory(rip.id, output_directory),
+         :ok <- rename_output_with_desired_filename(rip.id, output_directory),
          {:ok, metadata} <- RipInspector.inspect_output(output_directory),
-         {:ok, _rip} <-
-           Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata) do
-      :ok
+         {:ok, _rip} <- Ripping.complete_attempt_and_rip(rip.id, attempt.id, metadata) do
+      apply_completed_desired_filename(rip.id)
     else
       {:error, :cancellation_requested} -> cancel_attempt(rip.id, attempt.id)
       {:error, reason} -> retry_or_fail(rip, attempt, reason, 0, retryable_output_error?(reason))
+    end
+  end
+
+  defp apply_completed_desired_filename(rip_id) do
+    case Ripping.apply_desired_filename(rip_id) do
+      {:ok, _rip} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error(
+          "Rip #{rip_id} completed, but the desired filename could not be applied: #{inspect(reason)}"
+        )
+
+        :ok
+    end
+  end
+
+  defp rename_output_with_desired_filename(rip_id, output_directory) do
+    case Jack.Media.get_rip_by_id(rip_id) do
+      %Rip{desired_filename: desired_filename} when is_binary(desired_filename) ->
+        with {:ok, source_path} <- RipInspector.find_playable_file(output_directory),
+             {:ok, _destination} <-
+               Staging.rename_output_file(
+                 rip_id,
+                 output_directory,
+                 source_path,
+                 desired_filename
+               ) do
+          :ok
+        end
+
+      %Rip{} ->
+        :ok
+
+      nil ->
+        {:error, :not_found}
     end
   end
 
@@ -383,7 +437,7 @@ defmodule Jack.Ripper.Execution do
 
       retryable? and retry_available?(rip, attempt) ->
         case Ripping.retry_automatically(rip.id, error) do
-          {:ok, _rip} -> {:snooze, div(rip_config(:automatic_retry_ms, :timer.seconds(30)), 1000)}
+          {:ok, _rip} -> {:retry_after_ms, rip_config(:automatic_retry_ms, :timer.seconds(30))}
           {:error, :cancellation_requested} -> cancel_rip(rip.id)
           {:error, _reason} -> :ok
         end

@@ -2,11 +2,11 @@
 id: RIP-002
 title: Multi-title rip queue
 category: RIP
-status: todo
+status: in_progress
 priority: high
 depends_on: [RIP-001]
 created: 2026-07-28
-updated: 2026-07-28
+updated: 2026-12-08
 ---
 
 # RIP-002: Multi-Title Rip Queue
@@ -170,21 +170,21 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] A user can select one or more valid zero-based title indexes, see count
+- [x] A user can select one or more valid zero-based title indexes, see count
   and estimated size, and queue them with one action.
-- [ ] Empty, forged, stale, duplicate, or newly conflicting input rejects the
+- [x] Empty, forged, stale, duplicate, or newly conflicting input rejects the
   entire selection without creating rows, jobs, or events.
-- [ ] Every successful selection commits exactly one Rip and unique Oban job
+- [x] Every successful selection commits exactly one Rip and unique Oban job
   per title in title-index order, then emits one post-commit global event.
-- [ ] Distinct but similar-looking MakeMKV titles are preserved as distinct
+- [x] Distinct but similar-looking MakeMKV titles are preserved as distinct
   selections.
 - [ ] Initial jobs execute FIFO; automatic retry completes before the next job;
   terminal failure continues the queue; manual retry joins the queue end.
 - [ ] Waiting jobs release execution capacity and optical hardware state, and
   Check Again wakes jobs for the same fingerprint.
-- [ ] `/rips` presents active queue order/positions before terminal history
+- [x] `/rips` presents active queue order/positions before terminal history
   without a submission group UI.
-- [ ] Cancel Remaining accurately previews and cancels only inactive matching
+- [x] Cancel Remaining accurately previews and cancels only inactive matching
   jobs, leaving active hardware work untouched.
 - [ ] Existing duplicate, failed/cancelled, and completed records direct users
   to the agreed existing job/retry/rerip actions rather than creating copies.

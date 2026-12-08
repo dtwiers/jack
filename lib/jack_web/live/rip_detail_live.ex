@@ -4,6 +4,7 @@ defmodule JackWeb.RipDetailLive do
   alias Jack.Media
   alias Jack.Media.RipInspector
   alias Jack.Media.Ripping
+  alias JackWeb.Components.CancelRemainingModal
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -40,7 +41,7 @@ defmodule JackWeb.RipDetailLive do
                   <h1 class="text-3xl font-semibold tracking-tight text-base-content">
                     {@rip.disc_name}
                   </h1>
-                  <p class="mt-1 text-base text-base-content/65">
+                  <p id="rip-detail-title" class="mt-1 text-base text-base-content/65">
                     {rip_title(@rip)}
                   </p>
                 </div>
@@ -50,7 +51,11 @@ defmodule JackWeb.RipDetailLive do
                 <.link navigate={~p"/rips"} class="btn btn-ghost btn-sm">
                   <.icon name="hero-arrow-left" class="size-4" /> Back
                 </.link>
-                <.rip_actions rip={@rip} video_path={@video_path} />
+                <.rip_actions
+                  rip={@rip}
+                  video_path={@video_path}
+                  submission_cancel_indexes={@submission_cancel_indexes}
+                />
               </div>
             </div>
 
@@ -153,8 +158,8 @@ defmodule JackWeb.RipDetailLive do
                 <p class="text-xs font-semibold uppercase tracking-[0.16em] text-base-content/45">
                   Title index
                 </p>
-                <p class="mt-1 text-sm text-base-content/75">
-                  {if @rip.title_index, do: "Title #{@rip.title_index + 1}", else: "Unknown title"}
+                <p id="rip-detail-title-index" class="mt-1 text-sm text-base-content/75">
+                  {if @rip.title_index, do: "Title #{@rip.title_index}", else: "Unknown title"}
                 </p>
               </div>
               <div :if={@rip.error_message}>
@@ -180,6 +185,12 @@ defmodule JackWeb.RipDetailLive do
       />
 
       <.rerip_modal :if={@show_rerip_modal} rip={@rip} />
+      <CancelRemainingModal.cancel_remaining_modal
+        :if={@cancel_remaining_preview}
+        submission_id={@cancel_remaining_preview.submission_id}
+        cancel_indexes={@cancel_remaining_preview.cancel_indexes}
+        active_indexes={@cancel_remaining_preview.active_indexes}
+      />
     </Layouts.app>
     """
   end
@@ -219,6 +230,40 @@ defmodule JackWeb.RipDetailLive do
 
   def handle_event("retry_rip", _params, socket) do
     run_action(socket, &Media.retry_rip(socket.assigns.current_scope, &1), "Rip queued for retry")
+  end
+
+  def handle_event("show_cancel_remaining", _params, socket) do
+    preview = cancellation_preview(socket.assigns.current_scope, socket.assigns.rip.submission_id)
+
+    if preview.cancel_indexes == [] do
+      {:noreply, put_flash(socket, :error, "No queued titles are eligible to cancel.")}
+    else
+      {:noreply, assign(socket, :cancel_remaining_preview, preview)}
+    end
+  end
+
+  def handle_event("close_cancel_remaining", _params, socket) do
+    {:noreply, assign(socket, :cancel_remaining_preview, nil)}
+  end
+
+  def handle_event("cancel_remaining", %{"submission-id" => submission_id}, socket) do
+    rip_id = socket.assigns.rip.id
+
+    case Media.cancel_submission_remaining(socket.assigns.current_scope, submission_id) do
+      {:ok, %{cancelled: cancelled}} ->
+        {:noreply,
+         socket
+         |> assign(:cancel_remaining_preview, nil)
+         |> load_rip(rip_id)
+         |> put_flash(:info, cancelled_titles_message(cancelled))}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:cancel_remaining_preview, nil)
+         |> load_rip(rip_id)
+         |> put_flash(:error, "Could not cancel the remaining titles.")}
+    end
   end
 
   def handle_event("show_rerip_modal", _params, socket) do
@@ -315,6 +360,7 @@ defmodule JackWeb.RipDetailLive do
 
   attr :rip, :any, required: true
   attr :video_path, :string, default: nil
+  attr :submission_cancel_indexes, :list, required: true
 
   defp rip_actions(assigns) do
     ~H"""
@@ -364,6 +410,21 @@ defmodule JackWeb.RipDetailLive do
     >
       <.icon name="hero-x-mark" class="size-4" /> Cancel
     </.button>
+    <.button
+      :if={
+        @rip.submission_id &&
+          Enum.any?(@submission_cancel_indexes, &(&1 != @rip.title_index))
+      }
+      id="rip-detail-cancel-remaining"
+      variant={:outline}
+      color={:warning}
+      size={:sm}
+      phx-click="show_cancel_remaining"
+      phx-value-submission-id={@rip.submission_id}
+    >
+      <.icon name="hero-x-mark" class="size-4" /> Cancel remaining
+    </.button>
+
     <.button
       :if={retryable?(@rip.status)}
       id="rip-detail-retry"
@@ -503,15 +564,52 @@ defmodule JackWeb.RipDetailLive do
         |> assign(:attempts, Ripping.list_attempts(rip.id))
         |> assign(:video_path, video_path)
         |> assign(:file_present?, RipInspector.file_present?(rip.file_path, rip.output_path))
+        |> assign(
+          :submission_cancel_indexes,
+          submission_cancellable_indexes(socket.assigns.current_scope, rip.submission_id)
+        )
         |> assign_new(:show_delete_modal, fn -> false end)
         |> assign_new(:show_rerip_modal, fn -> false end)
+        |> assign_new(:cancel_remaining_preview, fn -> nil end)
     end
+  end
+
+  defp submission_cancellable_indexes(_scope, nil), do: []
+
+  defp submission_cancellable_indexes(scope, submission_id) do
+    scope
+    |> Media.list_submission_rips(submission_id)
+    |> Enum.filter(&Ripping.queued_cancellable?(&1.status))
+    |> Enum.map(& &1.title_index)
+    |> Enum.sort()
+  end
+
+  defp cancellation_preview(scope, submission_id) do
+    rips = Media.list_submission_rips(scope, submission_id)
+
+    %{
+      submission_id: submission_id,
+      cancel_indexes:
+        rips
+        |> Enum.filter(&Ripping.queued_cancellable?(&1.status))
+        |> Enum.map(& &1.title_index),
+      active_indexes:
+        rips
+        |> Enum.filter(&(&1.status in [:validating_disc, :ripping, :cancelling]))
+        |> Enum.map(& &1.title_index)
+    }
+  end
+
+  defp cancelled_titles_message([]), do: "Cancelled 0 queued titles."
+
+  defp cancelled_titles_message(rips) do
+    indexes = Enum.map_join(rips, ", ", & &1.title_index)
+    "Cancelled #{length(rips)} queued titles: #{indexes}"
   end
 
   defp rip_title(rip),
     do:
-      rip.title_name ||
-        if(rip.title_index, do: "Title #{rip.title_index + 1}", else: "Unknown title")
+      rip.title_name || if(rip.title_index, do: "Title #{rip.title_index}", else: "Unknown title")
 
   defp status_label(:pending), do: "Pending"
   defp status_label(:validating_disc), do: "Validating disc"

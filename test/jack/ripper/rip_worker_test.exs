@@ -5,7 +5,12 @@ defmodule Jack.Ripper.RipWorkerTest do
   alias Jack.Media
   alias Jack.Media.Rip
   alias Jack.Media.Ripping
-  alias Jack.Ripper.{CommandRunnerMock, MakeMKVDiscValidator, ProcessRunnerMock, RipWorker}
+  alias Jack.Ripper.CommandRunnerMock
+  alias Jack.Ripper.MakeMKVDiscValidator
+  alias Jack.Ripper.Parser.Messages.DriveScanMessage
+  alias Jack.Ripper.ProcessRunnerMock
+  alias Jack.Ripper.RipWorker
+  alias Jack.Ripper.Staging
   alias Jack.TestSupport.{ApplicationEnv, MasterStatus}
 
   import Jack.AccountsFixtures, only: [user_scope_fixture: 0]
@@ -21,7 +26,9 @@ defmodule Jack.Ripper.RipWorkerTest do
     ApplicationEnv.put(
       :jack,
       :rip,
-      Keyword.put(Application.get_env(:jack, :rip, []), :staging_root, root)
+      Application.get_env(:jack, :rip, [])
+      |> Keyword.put(:staging_root, root)
+      |> Keyword.put(:automatic_retry_ms, 1)
     )
 
     ApplicationEnv.put(
@@ -42,6 +49,17 @@ defmodule Jack.Ripper.RipWorkerTest do
       Jack.Ripper.CommandRunnerMock
     )
 
+    Jack.MasterStatus.ripper_log_message(%DriveScanMessage{
+      index: 4,
+      status: :closed,
+      flags: 12,
+      disc_type: :blu_ray,
+      device_name: "/dev/sr4",
+      drive_name: "Example Drive",
+      disc_name: "Example Disc"
+    })
+
+    Jack.MasterStatus.get_state()
     on_exit(fn -> File.rm_rf(root) end)
     {:ok, root: root}
   end
@@ -84,6 +102,61 @@ defmodule Jack.Ripper.RipWorkerTest do
     assert completed.resolution == "1920x1080"
     assert completed.current_progress_percent == nil
     assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
+  end
+
+  test "uses the chosen base filename when the rip finishes", %{root: root} do
+    scope = user_scope_fixture()
+
+    expect(ProcessRunnerMock, :stream, fn on_port_open, args ->
+      output_directory = List.last(args)
+      on_port_open.(self())
+      File.write!(Path.join(output_directory, "MakeMKV Title.mkv"), "output")
+      [{:exit, 0}]
+    end)
+
+    expect(CommandRunnerMock, :run, fn "ffprobe", _args, timeout: 30_000 ->
+      {:ok, "codec_name=h264\nwidth=1920\nheight=1080\n", 0}
+    end)
+
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+
+    assert {:ok, _rip} = Media.set_desired_filename(scope, rip, "Chosen Name")
+
+    assert :ok = RipWorker.perform(Jack.Repo.get!(Oban.Job, rip.active_job_id))
+
+    completed = Media.get_rip!(scope, rip.id)
+    expected_path = Path.join([root, "rip-#{rip.id}", "attempt-1", "Chosen Name.mkv"])
+
+    assert completed.file_path == expected_path
+    assert File.read!(expected_path) == "output"
+    refute File.exists?(Path.join([root, "rip-#{rip.id}", "attempt-1", "MakeMKV Title.mkv"]))
+  end
+
+  test "renames completed output when identity is assigned afterward", %{root: root} do
+    scope = user_scope_fixture()
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    {:ok, attempt_directory} = Staging.prepare_attempt(rip.id, 1)
+    original_path = Path.join(attempt_directory, "MakeMKV Title.mkv")
+    File.write!(original_path, "output")
+
+    completed =
+      Jack.Repo.update!(
+        Rip.lifecycle_changeset(rip, %{
+          status: :completed,
+          output_path: attempt_directory,
+          file_path: original_path,
+          finished_at: DateTime.utc_now(:second)
+        })
+      )
+
+    assert {:ok, updated} =
+             Media.set_desired_filename(scope, completed, "Chosen Name")
+
+    expected_path = Path.join([root, "rip-#{rip.id}", "attempt-1", "Chosen Name.mkv"])
+
+    assert updated.file_path == expected_path
+    assert File.read!(expected_path) == "output"
+    refute File.exists?(original_path)
   end
 
   test "duplicate worker delivery does not invoke MakeMKV twice" do
@@ -191,9 +264,8 @@ defmodule Jack.Ripper.RipWorkerTest do
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
 
-    assert {:snooze, 30} = RipWorker.perform(job)
-    assert Media.get_rip!(scope, rip.id).skip_disc_validation == false
     assert :ok = RipWorker.perform(job)
+    assert Media.get_rip!(scope, rip.id).skip_disc_validation == false
     assert Media.get_rip!(scope, rip.id).status == :completed
   end
 
@@ -258,8 +330,9 @@ defmodule Jack.Ripper.RipWorkerTest do
            } = Media.get_rip!(scope, rip.id)
   end
 
-  test "finalizes valid output on retry without rereading the disc", %{root: root} do
+  test "finalizes valid output on retry and applies the latest filename", %{root: root} do
     scope = user_scope_fixture()
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
 
     expect(ProcessRunnerMock, :stream, fn on_port_open, args ->
       output_directory = List.last(args)
@@ -272,6 +345,14 @@ defmodule Jack.Ripper.RipWorkerTest do
       case Process.get(:ffprobe_attempts, 0) do
         0 ->
           Process.put(:ffprobe_attempts, 1)
+
+          assert {:ok, _rip} =
+                   Media.set_desired_filename(
+                     scope,
+                     Media.get_rip!(scope, rip.id),
+                     "Recovered Name"
+                   )
+
           {:ok, "", 1}
 
         1 ->
@@ -279,17 +360,18 @@ defmodule Jack.Ripper.RipWorkerTest do
       end
     end)
 
-    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
     attempt_directory = Path.join([root, "rip-#{rip.id}", "attempt-1"])
 
-    assert {:snooze, 30} = RipWorker.perform(job)
-    assert Media.get_rip!(scope, rip.id).status == :retrying
-
     assert :ok = RipWorker.perform(job)
+
     completed = Media.get_rip!(scope, rip.id)
+    expected_path = Path.join(attempt_directory, "Recovered Name.mkv")
+
     assert completed.status == :completed
-    assert completed.file_path == Path.join(attempt_directory, "Example.mkv")
+    assert completed.file_path == expected_path
+    assert File.read!(expected_path) == "output"
+    refute File.exists?(Path.join(attempt_directory, "Example.mkv"))
     assert [%{attempt_number: 1, status: :completed}] = Ripping.list_attempts(rip.id)
   end
 
@@ -304,9 +386,6 @@ defmodule Jack.Ripper.RipWorkerTest do
 
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
-
-    assert {:snooze, 30} = RipWorker.perform(job)
-    assert Media.get_rip!(scope, rip.id).status == :retrying
 
     assert :ok = RipWorker.perform(job)
 
@@ -331,12 +410,6 @@ defmodule Jack.Ripper.RipWorkerTest do
 
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
-
-    assert {:snooze, 30} = RipWorker.perform(job)
-
-    retrying = Media.get_rip!(scope, rip.id)
-    assert retrying.status == :retrying
-    assert retrying.error_message == "MakeMKV timed out"
 
     assert :ok = RipWorker.perform(job)
 
@@ -449,6 +522,143 @@ defmodule Jack.Ripper.RipWorkerTest do
     assert Ripping.list_attempts(rip.id) == []
   end
 
+  test "completes an automatic retry before the next Rip and releases optical lock" do
+    ApplicationEnv.put(
+      :jack,
+      :rip,
+      Keyword.put(Application.get_env(:jack, :rip, []), :automatic_retry_ms, 300)
+    )
+
+    scope = user_scope_fixture()
+    {:ok, first} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title(0))
+    {:ok, second} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title(2))
+    first_job = Repo.get!(Oban.Job, first.active_job_id)
+    second_job = Repo.get!(Oban.Job, second.active_job_id)
+    parent = self()
+
+    expect(ProcessRunnerMock, :stream, 3, fn on_port_open, args ->
+      {rip_id, attempt_number} = attempt_identity(List.last(args))
+      send(parent, {:attempt_started, rip_id, attempt_number})
+      on_port_open.(self())
+
+      if rip_id == first.id and attempt_number == 1 do
+        [{:exit, 1}]
+      else
+        File.write!(Path.join(List.last(args), "Example.mkv"), "output")
+        [{:exit, 0}]
+      end
+    end)
+
+    expect(CommandRunnerMock, :run, 2, fn "ffprobe", _args, timeout: 30_000 ->
+      {:ok, "codec_name=h264\nwidth=1920\nheight=1080\n", 0}
+    end)
+
+    assert :ok = Media.subscribe_rips(scope)
+
+    worker =
+      Task.async(fn ->
+        receive do
+          :start -> RipWorker.perform(first_job)
+        end
+      end)
+
+    Mox.allow(ProcessRunnerMock, self(), worker.pid)
+    Mox.allow(CommandRunnerMock, self(), worker.pid)
+    Sandbox.allow(Jack.Repo, self(), worker.pid)
+    send(worker.pid, :start)
+
+    first_id = first.id
+    assert_receive {:updated, %Rip{id: ^first_id, status: :retrying}}
+    assert :ok = acquire_optical_lock(:retry_delay_probe)
+    assert :ok = Jack.MasterStatus.release_optical_lock(:retry_delay_probe)
+
+    assert :ok = Task.await(worker, 2_000)
+    assert_receive {:attempt_started, ^first_id, 1}
+    assert_receive {:attempt_started, ^first_id, 2}
+    assert Media.get_rip!(scope, first.id).status == :completed
+
+    assert :ok = RipWorker.perform(second_job)
+    second_id = second.id
+    assert_receive {:attempt_started, ^second_id, 1}
+    assert Media.get_rip!(scope, second.id).status == :completed
+  end
+
+  test "cancelling during automatic retry delay prevents a second attempt" do
+    ApplicationEnv.put(
+      :jack,
+      :rip,
+      Keyword.put(Application.get_env(:jack, :rip, []), :automatic_retry_ms, 200)
+    )
+
+    scope = user_scope_fixture()
+    {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
+    job = Repo.get!(Oban.Job, rip.active_job_id)
+    parent = self()
+
+    expect(ProcessRunnerMock, :stream, fn on_port_open, args ->
+      {rip_id, attempt_number} = attempt_identity(List.last(args))
+      send(parent, {:attempt_started, rip_id, attempt_number})
+      on_port_open.(self())
+      [{:exit, 1}]
+    end)
+
+    assert :ok = Media.subscribe_rips(scope)
+
+    worker =
+      Task.async(fn ->
+        receive do
+          :start -> RipWorker.perform(job)
+        end
+      end)
+
+    Mox.allow(ProcessRunnerMock, self(), worker.pid)
+    Sandbox.allow(Jack.Repo, self(), worker.pid)
+    send(worker.pid, :start)
+
+    rip_id = rip.id
+    assert_receive {:updated, %Rip{id: ^rip_id, status: :retrying}}
+    assert {:ok, %Rip{status: :cancelled}} = Media.cancel_rip(scope, rip)
+    assert :ok = Task.await(worker, 2_000)
+    assert_receive {:attempt_started, ^rip_id, 1}
+    refute_receive {:attempt_started, ^rip_id, 2}
+    assert [%{attempt_number: 1, status: :failed}] = Ripping.list_attempts(rip.id)
+  end
+
+  test "uses a matching alternate drive for validation and ripping" do
+    ApplicationEnv.put(:jack, :rip_disc_validator, MakeMKVDiscValidator)
+    seed_drive(2)
+
+    scope = user_scope_fixture()
+    rip = require_validation(create_and_enqueue_rip(scope))
+
+    expect(ProcessRunnerMock, :stream, 3, fn on_port_open, args ->
+      on_port_open.(self())
+
+      cond do
+        "info" in args and "disc:4" in args ->
+          validation_records(4, "other.m2ts") ++ [{:exit, 0}]
+
+        "info" in args and "disc:2" in args ->
+          validation_records(2) ++ [{:exit, 0}]
+
+        "mkv" in args and "disc:2" in args ->
+          assert %Jack.Ripper.Operation{drive_index: 2} =
+                   Jack.MasterStatus.active_ripper_operation(Jack.MasterStatus.get_state(), :rip)
+
+          File.write!(Path.join(List.last(args), "Example.mkv"), "output")
+          [{:exit, 0}]
+      end
+    end)
+
+    expect(CommandRunnerMock, :run, fn "ffprobe", _args, timeout: 30_000 ->
+      {:ok, "codec_name=h264\nwidth=1920\nheight=1080\n", 0}
+    end)
+
+    assert :ok = RipWorker.perform(Repo.get!(Oban.Job, rip.active_job_id))
+    assert Media.get_rip!(scope, rip.id).status == :completed
+    assert Media.get_rip!(scope, rip.id).drive_index == 4
+  end
+
   test "retries unexpected MakeMKV termination once" do
     scope = user_scope_fixture()
 
@@ -461,8 +671,6 @@ defmodule Jack.Ripper.RipWorkerTest do
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
 
-    assert {:snooze, 30} = RipWorker.perform(job)
-    assert Media.get_rip!(scope, rip.id).status == :retrying
     assert :ok = RipWorker.perform(job)
 
     failed = Media.get_rip!(scope, rip.id)
@@ -480,7 +688,6 @@ defmodule Jack.Ripper.RipWorkerTest do
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
 
-    assert {:snooze, 30} = RipWorker.perform(job)
     assert :ok = RipWorker.perform(job)
 
     failed = Media.get_rip!(scope, rip.id)
@@ -511,18 +718,6 @@ defmodule Jack.Ripper.RipWorkerTest do
 
     {:ok, rip} = Media.create_and_enqueue_rip(scope, selected_disc(), 4, selected_title())
     job = Oban.Job |> Jack.Repo.get!(rip.active_job_id)
-
-    assert {:snooze, 30} = RipWorker.perform(job)
-    assert Media.get_rip!(scope, rip.id).status == :retrying
-
-    assert [
-             %{
-               attempt_number: 1,
-               status: :failed,
-               validation_result: :empty,
-               error_message: "The MKV output was empty"
-             }
-           ] = Ripping.list_attempts(rip.id)
 
     assert :ok = RipWorker.perform(job)
 
@@ -642,26 +837,75 @@ defmodule Jack.Ripper.RipWorkerTest do
     }
   end
 
-  defp selected_title do
+  defp selected_title(index \\ 0) do
+    source_file = "0000#{index}.m2ts"
+
     %Jack.Ripper.State.Title{
-      index: 0,
+      index: index,
       name: "Main Feature",
-      source_file: "00000.m2ts",
+      source_file: source_file,
       size_bytes: 1,
       duration: "00:00:01",
-      segment_map: "00000.m2ts"
+      segment_map: source_file
     }
   end
 
-  defp validation_records do
+  defp validation_records(drive_index \\ 4, source_file \\ "00000.m2ts") do
     [
-      {:line, "DRV:4,1,999,12,\"Example Drive\",\"Example Disc\",\"/dev/sr4\""},
+      {:line,
+       "DRV:#{drive_index},1,999,12,\"Example Drive\",\"Example Disc\",\"/dev/sr#{drive_index}\""},
       {:line, "CINFO:32,0,\"EXAMPLE\""},
       {:line, "TINFO:0,2,0,\"Main Feature\""},
       {:line, "TINFO:0,9,0,\"00:00:01\""},
       {:line, "TINFO:0,11,0,\"1\""},
-      {:line, "TINFO:0,16,0,\"00000.m2ts\""},
+      {:line, "TINFO:0,16,0,\"#{source_file}\""},
       {:line, "TINFO:0,26,0,\"00000.m2ts\""}
     ]
+  end
+
+  defp attempt_identity(output_directory) do
+    rip_id =
+      output_directory
+      |> Path.dirname()
+      |> Path.basename()
+      |> String.replace_prefix("rip-", "")
+      |> String.to_integer()
+
+    attempt_number =
+      output_directory
+      |> Path.basename()
+      |> String.replace_prefix("attempt-", "")
+      |> String.to_integer()
+
+    {rip_id, attempt_number}
+  end
+
+  defp acquire_optical_lock(owner, attempts \\ 250)
+
+  defp acquire_optical_lock(owner, attempts) when attempts > 0 do
+    case Jack.MasterStatus.try_acquire_optical_lock(owner) do
+      :ok ->
+        :ok
+
+      {:error, :busy} ->
+        Process.sleep(1)
+        acquire_optical_lock(owner, attempts - 1)
+    end
+  end
+
+  defp acquire_optical_lock(_owner, 0), do: {:error, :busy}
+
+  defp seed_drive(index) do
+    Jack.MasterStatus.ripper_log_message(%DriveScanMessage{
+      index: index,
+      status: :closed,
+      flags: 12,
+      disc_type: :blu_ray,
+      device_name: "/dev/sr#{index}",
+      drive_name: "Example Drive",
+      disc_name: "Example Disc"
+    })
+
+    Jack.MasterStatus.get_state()
   end
 end

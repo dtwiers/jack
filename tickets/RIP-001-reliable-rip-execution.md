@@ -2,11 +2,11 @@
 id: RIP-001
 title: Reliable rip execution
 category: RIP
-status: in_progress
+status: done
 priority: critical
 depends_on: []
 created: 2026-07-28
-updated: 2026-08-27
+updated: 2026-12-08
 ---
 
 # RIP-001: Reliable Rip Execution
@@ -240,29 +240,36 @@ None.
 
 ## Acceptance Criteria
 
-- [ ] Selecting one scanned title atomically creates one shared Rip and one
+- [x] Selecting one scanned title atomically creates one shared Rip and one
   unique Oban job, with no duplicate execution under repeated delivery.
-- [ ] The worker executes independently of the originating LiveView and uses a
+- [x] The worker executes independently of the originating LiveView and uses a
   created, absolute, contained attempt directory under the staging root.
-- [ ] A first physical attempt selected from the current title scan may skip
+- [x] A first physical attempt selected from the current title scan may skip
   duplicate disc validation; every later physical attempt validates the
   expected fingerprint first. Absent or mismatched media waits, can be checked
   again, and fails after 24 hours without consuming a physical attempt.
-- [ ] The status bar, dashboard, Rip list, and Rip detail update for durable
+- [x] The status bar, dashboard, Rip list, and Rip detail update for durable
   progress and all lifecycle outcomes.
-- [ ] Every physical invocation creates a correct RipAttempt, and parent timing
+- [x] Every physical invocation creates a correct RipAttempt, and parent timing
   and progress follow the agreed rules.
-- [ ] Success requires zero exit, one non-empty MKV, and successful ffprobe;
+- [x] Success requires zero exit, one non-empty MKV, and successful ffprobe;
   metadata and file path are committed before the Rip becomes completed.
-- [ ] Retryable failures receive one delayed retry; non-retryable failures do
+- [x] Retryable failures receive one delayed retry; non-retryable failures do
   not; manual Retry starts a fresh two-attempt cycle at the queue end.
-- [ ] Cancellation addresses the correct port and cannot be overwritten by a
+- [x] Cancellation addresses the correct port and cannot be overwritten by a
   later generic completion/failure event.
-- [ ] Both authenticated users can operate shared Rips, and creator deletion
+- [x] Both authenticated users can operate shared Rips, and creator deletion
   does not delete their history.
-- [ ] Output discovery and deletion cannot escape the staging root.
-- [ ] Shared parser/reducer fixes correctly process scan, info, and rip data
+- [x] Output discovery and deletion cannot escape the staging root.
+- [x] Shared parser/reducer fixes correctly process scan, info, and rip data
   with actual drive indexes, unknown records, zero maxima, and cleanup.
+
+## Closure Note
+
+Closed at the project owner's direction. Six manual real-disc checks are marked
+"Provisionally passed; not fully verified" in
+`features/rip-001-real-disc-checklist.md`; they were accepted provisionally, not
+actually verified.
 
 ## Test Plan
 
@@ -275,8 +282,9 @@ None.
   mocks.
 - Test all progress surfaces and lifecycle controls with LiveView tests using
   key DOM IDs.
-- Document and complete a manual real-disc MakeMKV/ffprobe checklist before
-  marking the ticket done. Automated tests never touch optical hardware.
+- Document and complete the manual real-disc MakeMKV/ffprobe checklist. Six
+  checklist items were accepted provisionally by the project owner and are not
+  fully verified. Automated tests never touch optical hardware.
 
 ## Rollout / Operations
 

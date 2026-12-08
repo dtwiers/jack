@@ -17,13 +17,20 @@ defmodule JackWeb.IdentityLiveTest do
 
   describe "authenticated access" do
     test "renders target card for /ripper/identify with valid rip", %{conn: conn, scope: scope} do
-      rip = rip_fixture(scope)
+      rip =
+        rip_fixture(scope, %{
+          disc_name: "Example Disc",
+          title_name: "Main Feature",
+          title_index: 2
+        })
 
       {:ok, lv, _html} =
         conn
         |> live(~p"/ripper/identify?type=new_rip&id=#{rip.id}")
 
       assert has_element?(lv, "#identity-target-card")
+      assert has_element?(lv, "#identity-target-title", "Main Feature")
+      assert has_element?(lv, "#identity-target-context", "Disc: Example Disc · Title index 2")
     end
 
     test "redirects with error for invalid rip id", %{conn: conn} do
@@ -60,6 +67,17 @@ defmodule JackWeb.IdentityLiveTest do
         conn
         |> live(~p"/ripper/identify?type=new_rip&id=#{rip.id}")
 
+      assert has_element?(lv, "#identity-filename-form")
+
+      lv
+      |> form("#identity-filename-form", %{
+        "filename" => %{"desired_filename" => "The Matrix (1999)"}
+      })
+      |> render_submit()
+
+      assert Jack.Media.get_rip!(scope, rip.id).desired_filename == "The Matrix (1999)"
+      assert is_nil(Jack.Media.get_rip!(scope, rip.id).identity_source)
+
       lv
       |> element("#identity-manual-form")
       |> render_submit(%{
@@ -74,6 +92,7 @@ defmodule JackWeb.IdentityLiveTest do
       })
 
       render(lv)
+      assert Jack.Media.get_rip!(scope, rip.id).desired_filename == "The Matrix (1999)"
       assert has_element?(lv, "#identity-current-lock")
     end
   end

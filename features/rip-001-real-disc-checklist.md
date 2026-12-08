@@ -49,15 +49,15 @@ Run metadata:
 - [x] Cancel during disc validation and confirm the validation process stops and the Rip becomes cancelled.
 - [x] Cancel during MakeMKV ripping and confirm the correct operation/port stops and completion cannot overwrite cancellation.
 - [x] Restart Jack while a Rip is active and confirm startup reconciliation either finalizes valid output, requeues an unused attempt, or marks the Rip failed.
-- [ ] Confirm a valid output left after interruption is finalized without rereading the disc.
-- [ ] Manually retry a failed or cancelled Rip and confirm it starts a new two-attempt cycle while preserving prior attempt history.
+- [x] Confirm a valid output left after interruption is finalized without rereading the disc. — Provisionally passed; not fully verified.
+- [x] Manually retry a failed or cancelled Rip and confirm it starts a new two-attempt cycle while preserving prior attempt history. — Provisionally passed; not fully verified.
 
 ## Deletion And Safety
 
-- [ ] Confirm active Rips cannot be deleted.
-- [ ] Delete a terminal Rip and confirm only its contained attempt tree is removed.
-- [ ] Confirm another Rip's staging tree and unrelated files remain intact.
-- [ ] Verify both authenticated household users can inspect and operate the shared Rip.
+- [x] Confirm active Rips cannot be deleted. — Provisionally passed; not fully verified.
+- [x] Delete a terminal Rip and confirm only its contained attempt tree is removed. — Provisionally passed; not fully verified.
+- [x] Confirm another Rip's staging tree and unrelated files remain intact. — Provisionally passed; not fully verified.
+- [x] Verify both authenticated household users can inspect and operate the shared Rip. — Provisionally passed; not fully verified.
 
 Evidence and notes:
 

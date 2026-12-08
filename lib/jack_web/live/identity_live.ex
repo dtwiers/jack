@@ -24,6 +24,7 @@ defmodule JackWeb.IdentityLive do
         socket =
           socket
           |> assign(:target, target)
+          |> assign(:filename_form, build_filename_form(target.record.desired_filename))
           |> assign(:current_identity, target.current_identity)
           |> assign(:selected_detail, nil)
           |> assign(:searching?, false)
@@ -56,6 +57,7 @@ defmodule JackWeb.IdentityLive do
     >
       <div class="space-y-6 pb-6">
         <.target_card target={@target} />
+        <.filename_override_section form={@filename_form} />
         <.current_lock :if={@current_identity} identity={@current_identity} />
         <.search_section
           target={@target}
@@ -138,6 +140,20 @@ defmodule JackWeb.IdentityLive do
          |> stream(:results, [], reset: true)
          |> put_flash(:info, "Identity locked successfully!")}
 
+      {:error, {:desired_filename_failed, _reason}} ->
+        {:ok, refreshed_target} =
+          MediaIdentity.resolve_target(
+            socket.assigns.current_scope,
+            socket.assigns.live_action,
+            %{"type" => "new_rip", "id" => to_string(target.id)}
+          )
+
+        {:noreply,
+         socket
+         |> assign(:target, refreshed_target)
+         |> assign(:current_identity, refreshed_target.current_identity)
+         |> put_flash(:error, "Identity saved, but could not apply the desired filename.")}
+
       {:error, _changeset} ->
         {:noreply,
          socket
@@ -182,10 +198,67 @@ defmodule JackWeb.IdentityLive do
          |> stream(:results, [], reset: true)
          |> put_flash(:info, "Identity locked manually!")}
 
+      {:error, {:desired_filename_failed, _reason}} ->
+        {:ok, refreshed_target} =
+          MediaIdentity.resolve_target(
+            socket.assigns.current_scope,
+            socket.assigns.live_action,
+            %{"type" => "new_rip", "id" => to_string(socket.assigns.target.id)}
+          )
+
+        {:noreply,
+         socket
+         |> assign(:target, refreshed_target)
+         |> assign(:current_identity, refreshed_target.current_identity)
+         |> put_flash(:error, "Identity saved, but could not apply the desired filename.")}
+
       {:error, _changeset} ->
         {:noreply,
          socket
          |> put_flash(:error, "Could not lock identity manually.")}
+    end
+  end
+
+  def handle_event("save_filename", %{"filename" => %{"desired_filename" => filename}}, socket) do
+    target = socket.assigns.target
+
+    case Media.set_desired_filename(socket.assigns.current_scope, target.record, filename) do
+      {:ok, _rip} ->
+        {:ok, refreshed_target} =
+          MediaIdentity.resolve_target(
+            socket.assigns.current_scope,
+            socket.assigns.live_action,
+            %{"type" => "new_rip", "id" => to_string(target.id)}
+          )
+
+        {:noreply,
+         socket
+         |> assign(:target, refreshed_target)
+         |> assign(:filename_form, build_filename_form(refreshed_target.record.desired_filename))
+         |> put_flash(:info, "Desired filename saved.")}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply,
+         socket
+         |> assign(:filename_form, to_form(changeset, as: :filename))
+         |> put_flash(:error, "Use a base filename without path separators or the .mkv suffix.")}
+
+      {:error, {:desired_filename_failed, _reason}} ->
+        {:ok, refreshed_target} =
+          MediaIdentity.resolve_target(
+            socket.assigns.current_scope,
+            socket.assigns.live_action,
+            %{"type" => "new_rip", "id" => to_string(target.id)}
+          )
+
+        {:noreply,
+         socket
+         |> assign(:target, refreshed_target)
+         |> assign(:filename_form, build_filename_form(refreshed_target.record.desired_filename))
+         |> put_flash(:error, "Saved the name, but could not rename the completed file.")}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Could not save the desired filename.")}
     end
   end
 
@@ -275,6 +348,7 @@ defmodule JackWeb.IdentityLive do
     |> assign(:manual_override?, false)
     |> assign(:provider_statuses, %{})
     |> assign(:identity_form, nil)
+    |> assign(:filename_form, nil)
     |> assign(:search_message, "Enter a search query to find media.")
     |> stream_configure(:results, dom_id: fn r -> "result-#{r.source}-#{r.source_id}" end)
     |> stream(:results, [], reset: true)
@@ -294,6 +368,10 @@ defmodule JackWeb.IdentityLive do
       },
       as: :search
     )
+  end
+
+  defp build_filename_form(desired_filename) do
+    to_form(%{"desired_filename" => desired_filename || ""}, as: :filename)
   end
 
   defp search_media_kind_options do
@@ -682,9 +760,15 @@ defmodule JackWeb.IdentityLive do
     <section id="identity-target-card" class="rounded-xl border border-base-300 bg-base-100 shadow-sm">
       <div class="px-5 py-6 sm:px-8 sm:py-8">
         <div class="flex flex-col gap-1">
-          <p class="text-xs font-semibold uppercase tracking-wider text-base-content/50">Target</p>
-          <h2 class="text-xl font-semibold">{@target.title}</h2>
-          <p :if={@target.subtitle} class="truncate text-sm text-base-content/60">
+          <p class="text-xs font-semibold uppercase tracking-wider text-base-content/50">
+            Rip title
+          </p>
+          <h2 id="identity-target-title" class="text-xl font-semibold">{@target.title}</h2>
+          <p
+            :if={@target.subtitle}
+            id="identity-target-context"
+            class="text-sm text-base-content/60"
+          >
             {@target.subtitle}
           </p>
         </div>
@@ -694,6 +778,49 @@ defmodule JackWeb.IdentityLive do
         >
           &larr; Back to rip
         </.link>
+      </div>
+    </section>
+    """
+  end
+
+  attr :form, :any, required: true
+
+  defp filename_override_section(assigns) do
+    ~H"""
+    <section
+      id="identity-filename-override"
+      class="rounded-xl border border-warning/25 bg-warning/5 shadow-sm"
+    >
+      <div class="px-5 py-5 sm:px-8">
+        <div class="mb-4">
+          <h2 class="font-semibold">Output filename override</h2>
+          <p class="mt-1 text-sm text-base-content/65">
+            Optional and independent of media identity. Leave blank to keep the current name.
+            Jack appends .mkv.
+          </p>
+        </div>
+        <.form for={@form} id="identity-filename-form" phx-submit="save_filename">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="flex-1">
+              <.input
+                field={@form[:desired_filename]}
+                id="identity-desired-filename"
+                type="text"
+                label="Desired filename (without .mkv)"
+                placeholder="The Matrix (1999)"
+              />
+            </div>
+            <.button
+              id="save-identity-filename"
+              type="submit"
+              variant={:outline}
+              color={:warning}
+              phx-disable-with="Saving..."
+            >
+              Save filename
+            </.button>
+          </div>
+        </.form>
       </div>
     </section>
     """

@@ -84,4 +84,34 @@ defmodule Jack.Ripper.StagingTest do
     assert {:error, :symlink_not_allowed} =
              Staging.valid_file?(9, Path.join([linked_root, "rip-9", "movie.mkv"]))
   end
+
+  test "renames output to a suffix-free desired filename" do
+    assert {:ok, attempt_directory} = Staging.prepare_attempt(12, 1)
+    source_path = Path.join(attempt_directory, "Original.mkv")
+    File.write!(source_path, "output")
+
+    assert {:ok, renamed_path} =
+             Staging.rename_output_file(12, attempt_directory, source_path, "Wanted Name")
+
+    assert renamed_path == Path.join(attempt_directory, "Wanted Name.mkv")
+    assert File.read!(renamed_path) == "output"
+    refute File.exists?(source_path)
+  end
+
+  test "rejects unsafe names and refuses to overwrite an existing output" do
+    assert {:ok, attempt_directory} = Staging.prepare_attempt(12, 1)
+    source_path = Path.join(attempt_directory, "Original.mkv")
+    existing_path = Path.join(attempt_directory, "Taken.mkv")
+    File.write!(source_path, "source")
+    File.write!(existing_path, "existing")
+
+    assert {:error, :invalid_desired_filename} =
+             Staging.rename_output_file(12, attempt_directory, source_path, "../outside")
+
+    assert {:error, :output_filename_conflict} =
+             Staging.rename_output_file(12, attempt_directory, source_path, "Taken")
+
+    assert File.read!(source_path) == "source"
+    assert File.read!(existing_path) == "existing"
+  end
 end

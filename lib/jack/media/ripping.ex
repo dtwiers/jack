@@ -7,6 +7,7 @@ defmodule Jack.Media.Ripping do
   alias Jack.Media
   alias Jack.Media.{Rip, RipAttempt}
   alias Jack.Repo
+  alias Jack.Ripper.Staging
 
   @immediate_cancel_statuses [:pending, :waiting_for_disc, :retrying]
   @running_statuses [:validating_disc, :ripping]
@@ -15,6 +16,7 @@ defmodule Jack.Media.Ripping do
 
   def active_status?(status), do: status not in @terminal_statuses
   def terminal_status?(status), do: status in @terminal_statuses
+  def queued_cancellable?(status), do: status in @immediate_cancel_statuses
 
   def claim(rip_id, job_id) do
     transition(rip_id, fn rip ->
@@ -133,6 +135,29 @@ defmodule Jack.Media.Ripping do
     end)
   end
 
+  def apply_desired_filename(rip_id) do
+    Repo.transaction(fn ->
+      with %Rip{} = rip <- locked_rip(rip_id),
+           {:ok, updated_rip} <- rename_completed_output(rip) do
+        {rip, updated_rip}
+      else
+        nil -> Repo.rollback(:not_found)
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+    |> case do
+      {:ok, {previous_rip, updated_rip}} ->
+        if previous_rip.file_path != updated_rip.file_path do
+          Media.broadcast_rip({:updated, updated_rip})
+        end
+
+        {:ok, updated_rip}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   def request_cancellation(rip_id) do
     transition(rip_id, fn rip ->
       cond do
@@ -140,6 +165,16 @@ defmodule Jack.Media.Ripping do
         rip.status in @running_statuses -> {:ok, %{status: :cancelling}}
         rip.status == :cancelling -> {:ok, %{}}
         true -> {:error, :not_cancellable}
+      end
+    end)
+  end
+
+  def cancel_queued_rip(rip_id) do
+    transition(rip_id, fn rip ->
+      if queued_cancellable?(rip.status) do
+        {:ok, terminal_attrs(rip, :cancelled, nil)}
+      else
+        {:error, :not_cancellable}
       end
     end)
   end
@@ -449,6 +484,33 @@ defmodule Jack.Media.Ripping do
       end
     end
   end
+
+  defp rename_completed_output(
+         %Rip{
+           status: :completed,
+           desired_filename: desired_filename,
+           file_path: file_path,
+           output_path: output_directory
+         } = rip
+       )
+       when is_binary(desired_filename) and is_binary(file_path) and is_binary(output_directory) do
+    case Staging.rename_output_file(rip.id, output_directory, file_path, desired_filename) do
+      {:ok, ^file_path} ->
+        {:ok, rip}
+
+      {:ok, renamed_file_path} ->
+        Repo.update(Rip.lifecycle_changeset(rip, %{file_path: renamed_file_path}))
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp rename_completed_output(%Rip{status: :completed, desired_filename: filename})
+       when is_binary(filename),
+       do: {:error, :file_not_found}
+
+  defp rename_completed_output(%Rip{} = rip), do: {:ok, rip}
 
   defp locked_rip(rip_id) do
     Rip

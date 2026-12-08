@@ -37,7 +37,9 @@ defmodule Jack.Media.Rip do
     field :identity_source_id, :string
     field :identity_metadata, :map, default: %{}
     field :identity_locked_at, :utc_datetime
+    field :desired_filename, :string
     field :disc_fingerprint, :string
+    field :submission_id, Ecto.UUID
     field :disc_snapshot, :map
     field :title_snapshot, :map
     field :current_progress_percent, :integer
@@ -158,6 +160,41 @@ defmodule Jack.Media.Rip do
     ])
     |> validate_required([:identity_source, :identity_source_id, :identity_media_kind])
     |> validate_identity_source_id()
+  end
+
+  def desired_filename_changeset(rip, attrs) do
+    rip
+    |> cast(attrs, [:desired_filename])
+    |> update_change(:desired_filename, &normalize_desired_filename/1)
+    |> validate_change(:desired_filename, &validate_desired_filename/2)
+  end
+
+  defp normalize_desired_filename(nil), do: nil
+
+  defp normalize_desired_filename(filename) do
+    case String.trim(filename) do
+      "" -> nil
+      filename -> filename
+    end
+  end
+
+  defp validate_desired_filename(:desired_filename, filename) do
+    cond do
+      filename in [".", ".."] ->
+        [desired_filename: "must be a file name, not a directory"]
+
+      String.contains?(filename, ["/", "\\", <<0>>]) ->
+        [desired_filename: "cannot contain path separators"]
+
+      String.ends_with?(String.downcase(filename), ".mkv") ->
+        [desired_filename: "omit the .mkv suffix"]
+
+      byte_size(filename) > 251 ->
+        [desired_filename: "is too long"]
+
+      true ->
+        []
+    end
   end
 
   defp validate_identity_source_id(changeset) do

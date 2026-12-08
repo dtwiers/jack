@@ -70,6 +70,18 @@ defmodule Jack.Ripper.Staging do
     end
   end
 
+  def rename_output_file(rip_id, output_directory, source_path, desired_filename)
+      when is_integer(rip_id) and is_binary(output_directory) and is_binary(source_path) and
+             is_binary(desired_filename) do
+    with :ok <- validate_attempt_directory(rip_id, output_directory),
+         :ok <- valid_output_file?(source_path, output_directory),
+         {:ok, destination} <- desired_output_path(output_directory, desired_filename),
+         :ok <- rename_file(source_path, destination),
+         :ok <- valid_output_file?(destination, output_directory) do
+      {:ok, destination}
+    end
+  end
+
   def validate_output_directory(directory) when is_binary(directory) do
     with {:ok, staging_root} <- root(),
          :ok <- validate_root(staging_root),
@@ -187,6 +199,40 @@ defmodule Jack.Ripper.Staging do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp desired_output_path(directory, filename) do
+    cond do
+      filename in ["", ".", ".."] ->
+        {:error, :invalid_desired_filename}
+
+      String.contains?(filename, ["/", "\\", <<0>>]) ->
+        {:error, :invalid_desired_filename}
+
+      String.ends_with?(String.downcase(filename), ".mkv") ->
+        {:error, :invalid_desired_filename}
+
+      byte_size(filename) > 251 ->
+        {:error, :invalid_desired_filename}
+
+      true ->
+        path = Path.join(directory, filename <> ".mkv")
+
+        case ensure_contained(directory, path) do
+          :ok -> {:ok, path}
+          error -> error
+        end
+    end
+  end
+
+  defp rename_file(path, path), do: :ok
+
+  defp rename_file(source_path, destination) do
+    case File.lstat(destination) do
+      {:error, :enoent} -> File.rename(source_path, destination)
+      {:ok, _stat} -> {:error, :output_filename_conflict}
+      {:error, reason} -> {:error, reason}
     end
   end
 

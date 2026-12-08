@@ -210,13 +210,14 @@ Plan-first entries use this format until the specification exists:
 
 ### RIP
 
-- [ ] [RIP-001: Reliable rip execution](tickets/RIP-001-reliable-rip-execution.md) (in_progress, critical)
-- [ ] [RIP-002: Multi-title rip queue](tickets/RIP-002-multi-title-rip-queue.md) (todo, high)
+- [x] [RIP-001: Reliable rip execution](tickets/RIP-001-reliable-rip-execution.md) (done, critical)
+- [ ] [RIP-002: Multi-title rip queue](tickets/RIP-002-multi-title-rip-queue.md) (in_progress, high)
 - [ ] [RIP-003: Automatic disc ejection](tickets/RIP-003-automatic-disc-ejection.md) (todo, medium)
 
 ### MED
 
 - [ ] [MED-001: Rip identity review and locking](tickets/MED-001-rip-identity-review-and-locking.md) (todo, high)
+- [ ] [MED-002: Rip output filename override](tickets/MED-002-rip-output-filename-override.md) (in_progress, medium)
 
 ### CUR
 

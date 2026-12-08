@@ -42,6 +42,38 @@ defmodule JackWeb.RipDetailLiveTest do
     refute has_element?(view, "#rip-detail-delete")
   end
 
+  test "shows zero-based title indexes in fallback labels", %{conn: conn, scope: scope} do
+    rip = rip_fixture(scope, %{title_name: nil, title_index: 0})
+    {:ok, view, _html} = live(conn, ~p"/rips/#{rip.id}")
+
+    assert has_element?(view, "#rip-detail-title", "Title 0")
+    assert has_element?(view, "#rip-detail-title-index", "Title 0")
+  end
+
+  test "previews and cancels remaining titles from the current submission", %{
+    conn: conn,
+    scope: scope
+  } do
+    disc = submission_disc([0, 2])
+    assert {:ok, [pending, waiting]} = Media.create_rip_submission(scope, disc, 4, [0, 2])
+    waiting = Jack.Repo.update!(Rip.lifecycle_changeset(waiting, %{status: :waiting_for_disc}))
+
+    {:ok, view, _html} = live(conn, ~p"/rips/#{pending.id}")
+
+    assert has_element?(view, "#rip-detail-cancel-remaining")
+    view |> element("#rip-detail-cancel-remaining") |> render_click()
+    assert has_element?(view, "#cancel-remaining-modal")
+    assert has_element?(view, "#cancel-remaining-title-indexes", "Title 0")
+    assert has_element?(view, "#cancel-remaining-title-indexes", "Title 2")
+    assert has_element?(view, "#cancel-remaining-active-list", "No active title operations.")
+
+    view |> element("#confirm-cancel-remaining") |> render_click()
+
+    assert Media.get_rip!(scope, pending.id).status == :cancelled
+    assert Media.get_rip!(scope, waiting.id).status == :cancelled
+    refute has_element?(view, "#rip-detail-cancel-remaining")
+  end
+
   test "retries terminal failures", %{conn: conn, scope: scope} do
     rip = rip_fixture(scope, %{status: :failed})
     {:ok, view, _html} = live(conn, ~p"/rips/#{rip.id}")
@@ -136,5 +168,29 @@ defmodule JackWeb.RipDetailLiveTest do
     assert retried.status == :pending
     assert retried.created_by_user_id == scope.user.id
     assert has_element?(view, "#rip-detail-start")
+  end
+
+  defp submission_disc(indexes) do
+    titles =
+      Map.new(indexes, fn index ->
+        source_file = "title-#{index}.m2ts"
+
+        {index,
+         %Jack.Ripper.State.Title{
+           index: index,
+           name: "Title #{index}",
+           duration: "00:10:00",
+           size_bytes: 10,
+           source_file: source_file,
+           segment_map: source_file
+         }}
+      end)
+
+    %Jack.Ripper.State.Disc{
+      disc_type: :blu_ray,
+      name: "Detail Cancellation Disc",
+      volume_name: "DETAIL",
+      titles: titles
+    }
   end
 end

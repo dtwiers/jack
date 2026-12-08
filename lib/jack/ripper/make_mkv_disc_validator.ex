@@ -10,15 +10,71 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
   @prelude ~w(-r --messages=-stdout --progress=-stdout)
 
   @impl true
-  def validate(drive_index, expected_fingerprint, opts \\ []) do
-    operation_id = make_ref()
+  def validate(preferred_drive_index, expected_fingerprint, opts \\ []) do
+    drive_indexes = candidate_drive_indexes(preferred_drive_index)
 
-    case scan_disc(drive_index, operation_id, opts) do
+    validate_candidates(drive_indexes, expected_fingerprint, opts, %{
+      all_missing?: true,
+      mismatch?: false,
+      first_error: nil
+    })
+  end
+
+  defp candidate_drive_indexes(preferred_drive_index) do
+    drives = MasterStatus.get_state().ripper_state.system.drives || []
+
+    drive_indexes = drives |> Enum.map(& &1.index) |> Enum.uniq() |> Enum.sort()
+
+    if preferred_drive_index in drive_indexes do
+      [preferred_drive_index | Enum.reject(drive_indexes, &(&1 == preferred_drive_index))]
+    else
+      drive_indexes
+    end
+  end
+
+  defp validate_candidates([], _expected_fingerprint, _opts, %{all_missing?: true}),
+    do: {:error, :disc_missing}
+
+  defp validate_candidates([], _expected_fingerprint, _opts, %{mismatch?: true}),
+    do: {:error, :disc_mismatch}
+
+  defp validate_candidates([], _expected_fingerprint, _opts, %{first_error: reason}),
+    do: {:error, reason}
+
+  defp validate_candidates([drive_index | rest], expected_fingerprint, opts, outcomes) do
+    case validate_drive(drive_index, expected_fingerprint, opts) do
+      {:ok, ^drive_index} = match -> match
+      result -> continue_validation(result, rest, expected_fingerprint, opts, outcomes)
+    end
+  end
+
+  defp validate_drive(drive_index, expected_fingerprint, opts) do
+    case scan_disc(drive_index, make_ref(), opts) do
       0 -> fingerprint_matches?(drive_index, expected_fingerprint)
       {:error, _reason} = error -> error
       exit_code when is_integer(exit_code) -> {:error, {:validation_failed, exit_code}}
       _ -> {:error, :validation_incomplete}
     end
+  end
+
+  defp continue_validation({:error, :disc_missing}, rest, expected_fingerprint, opts, outcomes) do
+    validate_candidates(rest, expected_fingerprint, opts, outcomes)
+  end
+
+  defp continue_validation({:error, :disc_mismatch}, rest, expected_fingerprint, opts, outcomes) do
+    validate_candidates(rest, expected_fingerprint, opts, %{
+      outcomes
+      | all_missing?: false,
+        mismatch?: true
+    })
+  end
+
+  defp continue_validation({:error, reason}, rest, expected_fingerprint, opts, outcomes) do
+    validate_candidates(rest, expected_fingerprint, opts, %{
+      outcomes
+      | all_missing?: false,
+        first_error: outcomes.first_error || reason
+    })
   end
 
   defp scan_disc(drive_index, operation_id, opts) do
@@ -66,7 +122,7 @@ defmodule Jack.Ripper.MakeMKVDiscValidator do
     case State.get_drive_by_index(MasterStatus.get_state().ripper_state, drive_index) do
       %{disc: %{titles: titles} = disc} when map_size(titles) > 0 ->
         if disc_contains_fingerprint?(disc, titles, expected_fingerprint) do
-          :ok
+          {:ok, drive_index}
         else
           {:error, :disc_mismatch}
         end

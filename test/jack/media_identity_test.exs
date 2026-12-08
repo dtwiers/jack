@@ -238,7 +238,8 @@ defmodule Jack.MediaIdentityTest do
 
       assert target.type == :new_rip
       assert target.id == rip.id
-      assert target.title == rip.disc_name
+      assert target.title == rip.title_name
+      assert target.subtitle == "Disc: #{rip.disc_name} · Title index #{rip.title_index}"
     end
 
     test "returns error for unresolvable target" do
@@ -270,6 +271,19 @@ defmodule Jack.MediaIdentityTest do
 
       assert updated.identity_source == :imdb
       assert updated.identity_source_id == "tt0133093"
+    end
+
+    test "rejects path components and an explicit MKV suffix in desired filenames" do
+      scope = user_scope_fixture()
+      rip = rip_fixture(scope)
+
+      assert {:error, %Ecto.Changeset{}} =
+               Jack.Media.set_desired_filename(scope, rip, "../outside")
+
+      assert {:error, %Ecto.Changeset{}} =
+               Jack.Media.set_desired_filename(scope, rip, "Movie.mkv")
+
+      assert is_nil(Jack.Media.get_rip!(scope, rip.id).desired_filename)
     end
   end
 

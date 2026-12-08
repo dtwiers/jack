@@ -104,7 +104,7 @@ defmodule Jack.MediaIdentity do
     default_query =
       rip.title_name || rip.disc_name || Path.basename(rip.file_path || rip.output_path || "")
 
-    subtitle = if rip.file_path, do: rip.file_path, else: rip.output_path
+    subtitle = "Disc: #{rip.disc_name} · Title index #{rip.title_index}"
     current_identity = build_current_identity(rip)
 
     {:ok,
@@ -112,7 +112,7 @@ defmodule Jack.MediaIdentity do
        type: :new_rip,
        id: rip.id,
        record: rip,
-       title: rip.disc_name,
+       title: rip.title_name || "Unknown title",
        subtitle: subtitle,
        default_query: default_query,
        current_identity: current_identity,
