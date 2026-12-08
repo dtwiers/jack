@@ -2,7 +2,7 @@
 id: RIP-002
 title: Multi-title rip queue
 category: RIP
-status: in_progress
+status: done
 priority: high
 depends_on: [RIP-001]
 created: 2026-07-28
@@ -178,16 +178,21 @@ None.
   per title in title-index order, then emits one post-commit global event.
 - [x] Distinct but similar-looking MakeMKV titles are preserved as distinct
   selections.
-- [ ] Initial jobs execute FIFO; automatic retry completes before the next job;
+- [x] Initial jobs execute FIFO; automatic retry completes before the next job;
   terminal failure continues the queue; manual retry joins the queue end.
-- [ ] Waiting jobs release execution capacity and optical hardware state, and
+- [x] Waiting jobs release execution capacity and optical hardware state, and
   Check Again wakes jobs for the same fingerprint.
 - [x] `/rips` presents active queue order/positions before terminal history
   without a submission group UI.
 - [x] Cancel Remaining accurately previews and cancels only inactive matching
   jobs, leaving active hardware work untouched.
-- [ ] Existing duplicate, failed/cancelled, and completed records direct users
+- [x] Existing duplicate, failed/cancelled, and completed records direct users
   to the agreed existing job/retry/rerip actions rather than creating copies.
+
+## Closure Note
+
+Closed at the project owner's direction. The RIP-002 manual real-disc checks
+were provisionally approved; they were not actually verified.
 
 ## Test Plan
 
